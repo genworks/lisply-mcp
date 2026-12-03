@@ -101,7 +101,7 @@ function handleToolsList(request, config, logger) {
           inputSchema: {
             type: 'object',
             properties: {
-              id: { type: 'string', description: "Document ID to retrieve (e.g., 'claude-md', 'readme', 'yadd')" }
+              id: { type: 'string', description: "Document ID from get_docs_list(), or dynamic lookup 'ref:<pkg>:<symbol>' (e.g. 'ref:geom-base:write-usd'), 'pkg:<pkg>', 'topic:cad-exchange', 'topic:mesh-stl-manifold', 'topic:batten-nurbs', 'topic:make-gdl-app', 'claude-gendl-md', 'glime-md', or 'primer'." }
             },
             required: ['id']
           }

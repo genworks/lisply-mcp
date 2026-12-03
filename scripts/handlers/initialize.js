@@ -14,14 +14,62 @@
  * Handler for MCP initialization
  */
 
+const fs = require('fs');
 const { sendResponse } = require('./index');
+
+const GENDL_DEFAULT_INSTRUCTIONS = [
+  'Gendl / Genworks GDL Lisply Backend (MCP)',
+  '- Evaluate expressions in GDL-USER (or pass package: "GDL-USER"); only the first top-level form in lisp_eval runs, so wrap multiple forms in (progn ...).',
+  '- Before writing define-object or (the ...) code: call describe_object(type) for inputs, gendl_messages(type/form/chain) for inherited messages, and gendl_check(text/file) to catch invalid (the ...) references.',
+  '- Live API & Topic Docs: call get_docs_list(), then get_docs(id="topic:cad-exchange") for OpenUSD (.usda/.usdz, BrepArray, UsdPhysics, variantSets, read-usd), Mesh Booleans (Manifold united-mesh/subtracted-mesh/intersected-mesh), STL/SCAD, Batten NURBS, and make-gdl-app; or get_docs(id="ref:<pkg>:<symbol>") for any live symbol docstring/slots (e.g. "ref:geom-base:write-usd", "ref:surf:read-usd", "ref:gdl:make-gdl-app").'
+].join('\n');
+
+const EMACS_DEFAULT_INSTRUCTIONS = [
+  'Emacs / Lisp Lisply Backend (MCP)',
+  '- Only the first top-level form in lisp_eval runs; wrap multiple expressions in (progn ...).',
+  '- Prefer bounded file helpers (lisply-read, lisply-grep, lisply-replace, lisply-form-replace, lisply-check-parens) over shell tools on workspace files; call (lisply-help) or get_docs(id="primer") for the toolkit guide.',
+  '- Call get_docs_list() and get_docs(id=...) for backend documentation and references.'
+].join('\n');
+
+const GENERIC_DEFAULT_INSTRUCTIONS = [
+  'Lisply Lisp Backend (MCP)',
+  '- Only the first top-level form in lisp_eval runs; wrap multiple expressions in (progn ...).',
+  '- Call get_docs_list() and get_docs(id=...) to inspect available documentation, topic guides, or symbol references (e.g. "topic:cad-exchange", "ref:<pkg>:<symbol>", or "primer").'
+].join('\n');
+
+function resolveInstructions(config, logger) {
+  if (config.INSTRUCTIONS && String(config.INSTRUCTIONS).trim().length > 0) {
+    return String(config.INSTRUCTIONS).trim();
+  }
+  if (config.INSTRUCTIONS_FILE && String(config.INSTRUCTIONS_FILE).trim().length > 0) {
+    try {
+      const content = fs.readFileSync(config.INSTRUCTIONS_FILE, 'utf8').trim();
+      if (content.length > 0) {
+        return content;
+      }
+    } catch (err) {
+      if (logger && logger.warn) {
+        logger.warn(`Failed to read instructions file ${config.INSTRUCTIONS_FILE}: ${err.message}`);
+      }
+    }
+  }
+  const name = (config.SERVER_NAME || '').toLowerCase();
+  if (/(?:gendl|\bgdl\b|bridge|engine|guild)/.test(name)) {
+    return GENDL_DEFAULT_INSTRUCTIONS;
+  }
+  if (/(?:emacs|ready)/.test(name)) {
+    return EMACS_DEFAULT_INSTRUCTIONS;
+  }
+  return GENERIC_DEFAULT_INSTRUCTIONS;
+}
 
 /**
  * Handle MCP initialize request
  */
 function handleInitialize(request, config, logger) {
   logger.info('Handling initialize request');
-  
+  const instructions = resolveInstructions(config, logger);
+
   const response = {
     jsonrpc: '2.0',
     id: request.id,
@@ -36,7 +84,8 @@ function handleInitialize(request, config, logger) {
       serverInfo: {
         name: config.SERVER_NAME,
         version: config.VERSION
-      }
+      },
+      instructions
     }
   };
   
@@ -44,4 +93,10 @@ function handleInitialize(request, config, logger) {
   logger.info('Initialization complete');
 }
 
-module.exports = { handleInitialize };
+module.exports = {
+  handleInitialize,
+  resolveInstructions,
+  GENDL_DEFAULT_INSTRUCTIONS,
+  EMACS_DEFAULT_INSTRUCTIONS,
+  GENERIC_DEFAULT_INSTRUCTIONS
+};

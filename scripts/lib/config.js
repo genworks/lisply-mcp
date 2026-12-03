@@ -157,6 +157,10 @@ function loadConfig(program) {
   const ADMIN_SECRET_HEADER = options.adminSecretHeader
         || getEnvVar('ADMIN_SECRET_HEADER', 'X-Cyclops-Admin-Secret');
 
+  // Optional MCP initialize instructions overrides
+  const INSTRUCTIONS = getEnvVar('INSTRUCTIONS', '');
+  const INSTRUCTIONS_FILE = options.instructionsFile || getEnvVar('INSTRUCTIONS_FILE', '');
+
   const VERSION = `2.0.0-${getGitBranch()}`;
   
   return {
@@ -177,6 +181,8 @@ function loadConfig(program) {
     DEBUG_MODE,
     ADMIN_SECRET,
     ADMIN_SECRET_HEADER,
+    INSTRUCTIONS,
+    INSTRUCTIONS_FILE,
     TRUST_AS_SANDBOX,
     SANDBOX_NOTE,
     VERSION,
