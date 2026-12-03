@@ -1,0 +1,45 @@
+{
+  "name": "lisply-mcp",
+  "version": "2.0.0",
+  "description": "Model Context Protocol middleware connecting AI agents to Lisply-compliant Lisp environments (Genworks Gendl, Readymacs, Common Lisp, Emacs)",
+  "mcpName": "io.github.genworks/lisply-mcp",
+  "main": "scripts/mcp-wrapper.js",
+  "bin": {
+    "lisply-mcp": "scripts/mcp-wrapper.js"
+  },
+  "scripts": {
+    "start": "node scripts/mcp-wrapper.js"
+  },
+  "files": [
+    "scripts/",
+    "README.md",
+    "COPYING.txt",
+    "CORPUS.md",
+    "BACKEND-REQS.md",
+    "server.json"
+  ],
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "lisp",
+    "common-lisp",
+    "emacs",
+    "gendl",
+    "cad",
+    "kbe",
+    "lisply"
+  ],
+  "author": "Genworks International",
+  "license": "AGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/genworks/lisply-mcp.git"
+  },
+  "homepage": "https://github.com/genworks/lisply-mcp#readme",
+  "dependencies": {
+    "commander": "^11.0.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

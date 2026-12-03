@@ -59,15 +59,43 @@ function parseInt10(value, defaultValue, min = null, max = null) {
 }
 
 /**
- * Get git branch (for version info)
+ * Read package version from package.json (root first, then scripts/)
+ */
+function getPackageVersion() {
+  const candidates = [
+    path.join(__dirname, '..', '..', 'package.json'),
+    path.join(__dirname, '..', 'package.json')
+  ];
+  for (const pkgPath of candidates) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+      if (parsed && typeof parsed.version === 'string' && parsed.version.trim()) {
+        return parsed.version.trim();
+      }
+    } catch (e) {
+      // Try next candidate
+    }
+  }
+  return '2.0.0';
+}
+
+/**
+ * Get git branch when running inside a git checkout, or null otherwise
  */
 function getGitBranch() {
   try {
     const projectRoot = path.join(__dirname, '..', '..');
-    return execSync(`cd "${projectRoot}" && git rev-parse --abbrev-ref HEAD`, 
-                    { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+    if (!fs.existsSync(path.join(projectRoot, '.git'))) {
+      return null;
+    }
+    const branch = execSync('git rev-parse --abbrev-ref HEAD', {
+      cwd: projectRoot,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe']
+    }).trim();
+    return branch && branch !== 'HEAD' ? branch : null;
   } catch (e) {
-    return 'unknown';
+    return null;
   }
 }
 
@@ -161,7 +189,9 @@ function loadConfig(program) {
   const INSTRUCTIONS = getEnvVar('INSTRUCTIONS', '');
   const INSTRUCTIONS_FILE = options.instructionsFile || getEnvVar('INSTRUCTIONS_FILE', '');
 
-  const VERSION = `2.0.0-${getGitBranch()}`;
+  const baseVersion = getPackageVersion();
+  const gitBranch = getGitBranch();
+  const VERSION = gitBranch ? `${baseVersion}-${gitBranch}` : baseVersion;
   
   return {
     BACKEND_HOST,
@@ -194,6 +224,7 @@ module.exports = {
   getEnvVar,
   parseBool,
   parseInt10,
+  getPackageVersion,
   getGitBranch,
   createPrefixedToolName,
   extractOriginalToolName,

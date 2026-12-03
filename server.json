@@ -1,0 +1,155 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.genworks/lisply-mcp",
+  "title": "Genworks Lisply MCP (Gendl CAD & Lisp Bridge)",
+  "description": "Model Context Protocol bridge connecting AI agents to Lisply-compliant Lisp environments, including Genworks Gendl (declarative KBE, NURBS and exact B-rep solids via NVIDIA usd-brep, Batten NURBS, Manifold mesh booleans, and OpenUSD .usda/.usdz) and Readymacs.",
+  "version": "2.0.0",
+  "repository": {
+    "url": "https://github.com/genworks/lisply-mcp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "lisply-mcp",
+      "version": "2.0.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "named",
+          "name": "--backend-host",
+          "description": "Lisply backend server hostname or IP address",
+          "isRequired": false,
+          "default": "127.0.0.1"
+        },
+        {
+          "type": "named",
+          "name": "--http-host-port",
+          "description": "Backend HTTP port published on the host for loopback backends",
+          "isRequired": false,
+          "default": "9081"
+        },
+        {
+          "type": "named",
+          "name": "--http-port",
+          "description": "Backend HTTP port inside the container network for non-local backends",
+          "isRequired": false,
+          "default": "9080"
+        },
+        {
+          "type": "named",
+          "name": "--server-name",
+          "description": "MCP server name used to prefix advertised tool names",
+          "isRequired": false,
+          "default": "lisply-mcp"
+        },
+        {
+          "type": "named",
+          "name": "--endpoint-prefix",
+          "description": "HTTP endpoint path prefix on the Lisply backend",
+          "isRequired": false,
+          "default": "lisply"
+        },
+        {
+          "type": "named",
+          "name": "--eval-timeout",
+          "description": "Timeout in milliseconds for Lisp evaluation requests",
+          "isRequired": false,
+          "default": "30000"
+        },
+        {
+          "type": "named",
+          "name": "--request-timeout-ms",
+          "description": "Timeout in milliseconds for backend HTTP requests",
+          "isRequired": false,
+          "default": "10000"
+        },
+        {
+          "type": "named",
+          "name": "--admin-secret-header",
+          "description": "HTTP header name used when sending --admin-secret",
+          "isRequired": false,
+          "default": "X-Cyclops-Admin-Secret"
+        },
+        {
+          "type": "named",
+          "name": "--log-file",
+          "description": "Log file path for the MCP wrapper",
+          "isRequired": false,
+          "default": "/tmp/lisply-mcp-wrapper.log"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "LISPLY_BACKEND_HOST",
+          "description": "Lisply backend hostname (default: 127.0.0.1)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LISPLY_HTTP_HOST_PORT",
+          "description": "Published host HTTP port for loopback Lisply backends (default: 9081)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LISPLY_HTTP_PORT",
+          "description": "Container-network HTTP port for non-local Lisply backends (default: 9080)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LISPLY_SERVER_NAME",
+          "description": "MCP server name for tool prefixing (default: lisply-mcp)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LISPLY_ENDPOINT_PREFIX",
+          "description": "HTTP endpoint path prefix on the backend (default: lisply)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LISPLY_EVAL_TIMEOUT",
+          "description": "Lisp evaluation timeout in milliseconds (default: 30000)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LISPLY_REQUEST_TIMEOUT_MS",
+          "description": "Backend HTTP request timeout in milliseconds (default: 10000)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LISPLY_ADMIN_SECRET",
+          "description": "Optional shared secret sent on backend HTTP requests",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "LISPLY_ADMIN_SECRET_HEADER",
+          "description": "Header name for LISPLY_ADMIN_SECRET (default: X-Cyclops-Admin-Secret)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LISPLY_TRUST_AS_SANDBOX",
+          "description": "Advertise backend as an explicitly trusted sandbox in tool metadata (default: true)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LISPLY_DEBUG_MODE",
+          "description": "Enable debug logging (default: false)",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

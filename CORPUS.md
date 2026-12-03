@@ -189,7 +189,136 @@ current parameters (`query`, `k`, `sources`, `path_filters`,
 `repo`, `path`, `start_line`, `end_line`, `match_line`, `snippet`,
 `preview`).  Two fields matter to the corpus contract: hits carry the
 corpus name in `source`, and `path` is relative to the corpus file's
-`:repo-root`.
+`:repo-root`.  When `search_mode` (`lexical`, `semantic`, or `hybrid`)
+is requested, the response's `search_mode` reports the ranking actually
+used; `semantic` and `hybrid` require the optional companion in section 7.
+
+## 7. Semantic embeddings companion (.emb.sexp / .i8 / .rows)
+
+A corpus may carry an optional **embeddings companion** so a console
+serving `lisply_search` can rank snippets by meaning (`search_mode`
+`semantic`) or fuse semantic and lexical rankings with reciprocal-rank
+fusion (`hybrid`).  The companion is never required: without a valid,
+current companion or an embedding server (`LISPLY_EMBED_URL`, with an
+optional bearer token read from `LISPLY_EMBED_KEY_FILE`), searches fall
+back to `lexical` ranking.  The corpus file format stays `:version 4`.
+
+### Companion file layout and discovery
+
+Companions live in an `embeddings/` subdirectory of the corpora
+directory (`LISPLY_SEARCH_CORPORA`, default `/lisply/corpora`), never
+directly beside the `*.sexp` corpus files (where every `*.sexp` is
+loaded as a corpus index):
+
+- `<corpora>/embeddings/<corpus>.emb.sexp` — UTF-8 s-expression header
+  plist.
+- `<corpora>/embeddings/<corpus>.i8` — raw `int8` vector matrix
+  (`rows * dims` bytes, row-major, no file header).
+- `<corpora>/embeddings/<corpus>.rows` — optional per-row digest table
+  (`rows * 8` bytes) used by builders for incremental updates.
+
+Consoles monitor file modification times on `*.emb.sexp` and `*.i8`
+under `<corpora>/embeddings/` alongside the loaded corpus index cache
+and reload companions automatically when any corpus or companion file
+changes.
+
+### Header plist keys (`<corpus>.emb.sexp`)
+
+```lisp
+(:version 1
+ :corpus "gendl"
+ :content-sha256 "86c25f63..."
+ :row-digests :sha256-8
+ :corpus-checksum "994-6664109"
+ :corpus-generated-at "2026-11-16T18:58:57Z"
+ :model "Qwen3-Embedding-0.6B-Q8_0"
+ :dims 1024
+ :rows 9397
+ :dtype :int8
+ :scale 578.850263
+ :normalized t
+ :document-text "relpath, newline, snippet"
+ :query-prefix "Instruct: ...\nQuery: "
+ :built-at "2026-11-14T22:29:13Z"
+ :generator "lisply-index 1")
+```
+
+- `:version` — companion format version; must be `1`.
+- `:corpus` — corpus slug matching the corpus file's `:corpus`.
+- `:content-sha256` — lowercase hex SHA-256 of the exact embedded row
+  texts in row order: each row formatted as `<relpath>\n<snippet>\0` in
+  UTF-8, where `<relpath>` is `:path` relative to `:repo-root` (forward
+  slashes) and `<snippet>` is `:snippet` (or `""`).
+- `:row-digests` — `:sha256-8` when `<corpus>.rows` is written (the
+  first 8 bytes of the SHA-256 of each row's UTF-8 `<relpath>\n<snippet>`).
+- `:corpus-checksum` and `:corpus-generated-at` — `:checksum` and
+  `:generated-at` of the corpus at build time (used as a fallback
+  freshness check when `:content-sha256` is absent).
+- `:model` — embedding model identifier sent to `/v1/embeddings`.
+- `:dims` — positive integer embedding dimensionality.
+- `:rows` — non-negative integer row count matching the total snippet
+  count of the corpus.
+- `:dtype` — must be `:int8`.
+- `:scale` — positive float quantization factor applied across the whole
+  corpus (`stored = round(v * scale)`; defaults to `127.0` if omitted).
+- `:normalized` — `t` indicating each vector was L2-normalized before
+  quantization.
+- `:document-text` — human-readable description of the embedded row text.
+- `:query-prefix` — string prepended verbatim to query strings before
+  calling `/v1/embeddings` (defaults to `""` when omitted or nil).
+- `:built-at` and `:generator` — UTC ISO-8601 timestamp and producer tag.
+
+### `int8` quantization format and scoring (`<corpus>.i8`)
+
+Row `i` corresponds to the `i`-th snippet in corpus traversal order
+(`:files` in order, and each file's `:snippets` in order), keeping
+semantic hits aligned with lexical file and line metadata.  Each row's
+document text (`<relpath>\n<snippet>`) is embedded, L2-normalized to unit
+length, scaled by one corpus-wide factor (`scale = 127 / max(|v|)` over
+all vector components in the corpus), and rounded to signed two's
+complement 8-bit integers (`-128..127`, stored as `rows * dims` raw bytes).
+
+At search time, `lisply-search.el` converts the loaded bytes in memory to
+offset binary (`byte XOR 128`) for unsigned integer arithmetic
+(`sum(B * Q) - 128 * sum(Q)`), precomputes each row's norm over the
+leading `min(dims, 256)` prefix dimensions, performs a coarse first pass
+across all rows on those leading dimensions, and rescores up to `100`
+filter-matching candidates at full `dims` width, dividing by
+`scale * query_scale` (`query_scale = 2048`) to estimate cosine
+similarity.
+
+### Validation and fallback rules
+
+When loading `<corpus>.emb.sexp` and `<corpus>.i8` for a loaded corpus,
+`lisply-search.el` marks the companion `"current"` only when all checks
+succeed:
+
+1. `<corpus>.emb.sexp` exists and parses as an s-expression plist.
+2. `:version` is `1` and `:dtype` is `:int8`.
+3. `:dims` is a positive integer, `:rows` is a non-negative integer, and
+   `:rows` equals the loaded corpus's total snippet count.
+4. Freshness matches:
+   - If `:content-sha256` is present, it equals the SHA-256 computed
+     over the loaded corpus's rows (`<relpath>\n<snippet>\0` UTF-8).
+     A corpus rebuilt with identical snippet texts keeps its companion
+     even when `:checksum` or `:generated-at` changes.
+   - If `:content-sha256` is absent, the corpus must have `:checksum`,
+     and `:corpus-checksum` and `:corpus-generated-at` must match the
+     loaded corpus.
+5. `<corpus>.i8` exists and its byte size equals `rows * dims`.
+
+If any check fails, the companion is marked stale or invalid in the
+response metadata and ignored.  If no searched corpus has a current
+companion, `LISPLY_EMBED_URL` is unset, or the embedding server fails to
+respond within its timeout (entering a 300-second cooldown before
+retrying), `lisply_search` answers lexically.
+
+### Public distribution rule
+
+Generating an embeddings companion transmits snippet text to an
+embedding server, and `lisply_search` serves hits to AI clients.  Build
+companions only for `:distribution :public` corpora containing no
+credentials, PII, or internal-only material.
 
 ## Versioning
 
