@@ -19,7 +19,7 @@
  *
  *   node lisply-index.js --root /path/to/checkout --out out/gendl.sexp
  *
- * The chunking, budgets and term extraction here match the Readymax
+ * The chunking, budgets and term extraction here match the Readymacs
  * console's Emacs Lisp indexer form for form; CORPUS.md is the
  * contract both keep.
  */
@@ -483,7 +483,7 @@ async function embedCorpusFile(corpusFile, opts) {
   }
   if (todo.length && opts.serverDown) throw unavailable(opts.serverDown);
   if (todo.length && opts.busyUrl) {
-    const busy = await houseBusy(opts.busyUrl, readKey(opts.keyFile), opts.busyInterval);
+    const busy = await sharedServerBusy(opts.busyUrl, readKey(opts.keyFile), opts.busyInterval);
     if (busy) {
       log(`${name}: ${busy}; nothing embedded`);
       return { skipped: true, busy, embedded: 0, name };
@@ -567,7 +567,7 @@ function readKey(file) {
  * show no request processing or deferred, else the reason to wait.  A
  * read that fails counts as busy: when in doubt, add no load.
  */
-async function houseBusy(url, key, intervalSeconds) {
+async function sharedServerBusy(url, key, intervalSeconds) {
   const read = async () => {
     const headers = { 'User-Agent': 'lisply-index' };
     if (key) headers.Authorization = `Bearer ${key}`;
@@ -586,7 +586,7 @@ async function houseBusy(url, key, intervalSeconds) {
     const processing = value('llamacpp:requests_processing');
     const deferred = value('llamacpp:requests_deferred');
     if (Number.isNaN(processing) || Number.isNaN(deferred)) return 'the busy check found no request metrics';
-    if (processing > 0 || deferred > 0) return `the house server is busy (${processing} processing, ${deferred} deferred)`;
+    if (processing > 0 || deferred > 0) return `the server sharing the hardware is busy (${processing} processing, ${deferred} deferred)`;
     return null;
   };
   const first = await read();
@@ -612,7 +612,7 @@ function corpusNameOf(file) {
  * Bring the companions of every corpus in DIR current, unattended: the
  * step a deployment runs after it stows its corpora.  Corpora go one at a
  * time, each name once.  Nothing is embedded for a corpus with more rows
- * to embed than OPTS.maxRows, while OPTS.busyUrl says the house is busy,
+ * to embed than OPTS.maxRows, while OPTS.busyUrl reports a busy server,
  * or once the embedding server has not answered; each such corpus stays
  * stale (a console then searches it by keyword).  One line per corpus
  * goes to OPTS.logFile and to stderr.
@@ -803,4 +803,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { readSexp, pget, extractSnippets, fixedWindows, chunkBoundaries, extractTerms, capText, globToRegexp, listFiles, corpusRows, contentDigest, rowDigests, embedCorpusFile, embedDir, houseBusy };
+module.exports = { readSexp, pget, extractSnippets, fixedWindows, chunkBoundaries, extractTerms, capText, globToRegexp, listFiles, corpusRows, contentDigest, rowDigests, embedCorpusFile, embedDir, sharedServerBusy };

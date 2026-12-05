@@ -35,7 +35,7 @@ let requests = 0;
 let sawKey = null;
 let sawAgent = null;
 let sawInputs = [];
-// The house's metrics, as a llama.cpp server reports them (GET /metrics).
+// The shared server's metrics, as a llama.cpp server reports them (GET /metrics).
 let metricsState = { processing: 0, deferred: 0 };
 let metricsReads = 0;
 
@@ -226,16 +226,16 @@ server.listen(0, '127.0.0.1', async () => {
     metricsState = { processing: 0, deferred: 0 };
     asked = requests;
     r = await dirRun([]);
-    check('--embed-dir embeds a corpus with no companion, under the ceiling, the house idle',
+    check('--embed-dir embeds a corpus with no companion, under the ceiling, the shared server idle',
           r.status === 0 && requests > asked && /demo \d+ rows embedded, 0 kept/.test(lastLines(3)));
-    check('...reads the house\'s metrics twice before embedding', metricsReads >= 2);
+    check('...reads the shared server\'s metrics twice before embedding', metricsReads >= 2);
     check('...does a corpus name once, and skips an :internal corpus',
           /demo same corpus as demo.sexp; done once/.test(lastLines(3)) && /shop skipped: not a :public corpus/.test(lastLines(3)));
     asked = requests;
     const readsBefore = metricsReads;
-    r = await run(['--root', src2, '--name', 'demo', '--out', demo, '--quiet']);   // a raise: re-indexed, same text
+    r = await run(['--root', src2, '--name', 'demo', '--out', demo, '--quiet']);   // a restart: re-indexed, same text
     r = await dirRun([]);
-    check('a raise with nothing changed sends nothing, not even a busy check',
+    check('a restart with nothing changed sends nothing, not even a busy check',
           r.status === 0 && requests === asked && metricsReads === readsBefore && /demo current/.test(lastLines(3)));
     fs.appendFileSync(path.join(src2, 'b.md'), '# C\nsea\n');
     r = await run(['--root', src2, '--name', 'demo', '--out', demo, '--quiet']);
@@ -254,13 +254,13 @@ server.listen(0, '127.0.0.1', async () => {
           r.status === 0 && requests === asked && companionNow() === kept && /demo \d+ rows stale, over the ceiling of 0.5; nothing embedded/.test(lastLines(3)));
     metricsState = { processing: 1, deferred: 0 };
     r = await dirRun([]);
-    check('house busy: nothing embedded, the companion untouched, "busy" logged',
+    check('shared server busy: nothing embedded, the companion untouched, "busy" logged',
           r.status === 0 && requests === asked && companionNow() === kept
-          && /demo skipped: the house server is busy \(1 processing, 0 deferred\); stays stale/.test(lastLines(3)));
+          && /demo skipped: the server sharing the hardware is busy \(1 processing, 0 deferred\); stays stale/.test(lastLines(3)));
     metricsState = { processing: 0, deferred: 0, idleThenBusy: true };
     r = await dirRun([]);
-    check('a house idle at the first read and busy at the second still counts as busy',
-          r.status === 0 && requests === asked && /demo skipped: the house server is busy/.test(lastLines(3)));
+    check('a shared server idle at the first read and busy at the second still counts as busy',
+          r.status === 0 && requests === asked && /demo skipped: the server sharing the hardware is busy/.test(lastLines(3)));
     metricsState = { processing: 0, deferred: 0 };
     r = await run(['--embed-dir', corpora, '--embed-log', logFile, '--quiet', '--embed-url', closed,
                    '--embed-busy-url', metrics, '--embed-busy-interval', '0.2', '--embed-max-rows', '4']);

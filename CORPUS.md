@@ -77,7 +77,7 @@ Rules that keep every producer's output interchangeable:
 - **Encoding**: the file is UTF-8, strings escaped only for `"` and
   `\`; a consumer decodes as UTF-8 without guessing.
 - **Names**: `:corpus` and every FILE's `:source` are the same name, a
-  short lowercase slug (`gendl`, `readymax`, `demos`).  A console keys
+  short lowercase slug (`gendl`, `readymacs`, `demos`).  A console keys
   overrides on it (section 5).
 
 ## 2. The project's declaration: `lisply-corpus.sexp`
