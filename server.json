@@ -76,6 +76,19 @@
         },
         {
           "type": "named",
+          "name": "--admin-secret-file",
+          "description": "Path of a file whose first line is the admin secret; read again when it changes, and keeps the secret off the command line",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "type": "named",
+          "name": "--instructions-file",
+          "description": "Path of a text file with the MCP initialize instructions; wins over LISPLY_INSTRUCTIONS and LISPLY_INSTRUCTIONS_FILE",
+          "isRequired": false
+        },
+        {
+          "type": "named",
           "name": "--log-file",
           "description": "Log file path for the MCP wrapper",
           "isRequired": false,
@@ -134,6 +147,24 @@
         {
           "name": "LISPLY_ADMIN_SECRET_HEADER",
           "description": "Header name for LISPLY_ADMIN_SECRET (default: X-Cyclops-Admin-Secret)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LISPLY_ADMIN_SECRET_FILE",
+          "description": "Path of a file whose first line is the shared secret, read again when it changes; wins over LISPLY_ADMIN_SECRET",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "LISPLY_INSTRUCTIONS",
+          "description": "Text of the MCP initialize instructions (default: the backend's own, else a built-in text for the backend kind)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LISPLY_INSTRUCTIONS_FILE",
+          "description": "Path of a text file with the MCP initialize instructions; LISPLY_INSTRUCTIONS wins over it",
           "isRequired": false,
           "isSecret": false
         },

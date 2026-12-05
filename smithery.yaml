@@ -49,6 +49,18 @@ startCommand:
         title: Admin Secret Header
         description: HTTP header name used to send the admin secret
         default: "X-Cyclops-Admin-Secret"
+      adminSecretFile:
+        type: string
+        title: Admin Secret File
+        description: Path of a file whose first line is the admin secret, read again when it changes; used instead of Admin Secret
+      instructions:
+        type: string
+        title: Instructions
+        description: Text of the MCP initialize instructions (by default the backend's own, else a built-in text for the backend kind)
+      instructionsFile:
+        type: string
+        title: Instructions File
+        description: Path of a text file with the MCP initialize instructions; used instead of Instructions
       trustAsSandbox:
         type: boolean
         title: Trust As Sandbox
@@ -80,6 +92,12 @@ startCommand:
       if (config.adminSecretHeader) {
         args.push("--admin-secret-header", config.adminSecretHeader);
       }
+      if (config.adminSecretFile) {
+        args.push("--admin-secret-file", config.adminSecretFile);
+      }
+      if (config.instructionsFile) {
+        args.push("--instructions-file", config.instructionsFile);
+      }
       if (config.debug) {
         args.push("--debug");
       }
@@ -88,6 +106,9 @@ startCommand:
       };
       if (config.adminSecret) {
         env.LISPLY_ADMIN_SECRET = config.adminSecret;
+      }
+      if (config.instructions) {
+        env.LISPLY_INSTRUCTIONS = config.instructions;
       }
       return {
         command: "node",
