@@ -19,7 +19,8 @@
 //   ping -> "pong"
 //   (+ 1 2 3) -> "Result: 6, Stdout: "
 //   (list 1 2 3) -> "Result: (1 2 3), Stdout: "
-//   errors -> MCP error -32603
+//   errors -> a result with isError: true and the text
+//             "Error: <the backend's message>" (not a JSON-RPC error)
 
 const { spawn } = require('child_process');
 const path = require('path');

@@ -91,7 +91,13 @@ node regression-tests/lisply-index-embed.js
 - Lists: `Result: (1 2 3), Stdout: ` for `(list 1 2 3)`
 - A backend that reports its package adds a suffix, e.g.
   `Result: 6, Stdout: , Package: GDL-USER` (Gendl backends since 2026-09-23)
-- Errors: MCP error `-32603`
+- Errors: an error from `lisp_eval` is a tool result, not a JSON-RPC
+  error: `"isError": true` and the text `Error: <the backend's message>`,
+  e.g. `Error: deliberate-harness-error` for the harness's
+  `(error "deliberate-harness-error")`. A backend that cannot be
+  reached gives the same shape, with the text
+  `Error evaluating Lisp code: ...`. A `tools/list` that fails is
+  still JSON-RPC error `-32603`.
 
 ## History
 
