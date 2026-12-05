@@ -400,6 +400,9 @@ Options:
   --server-name <name>                 MCP server name for tool prefixing (default: lisply-mcp)
   --eval-timeout <ms>                  Timeout for Lisp evaluation in milliseconds (default: 30000)
   --request-timeout-ms <ms>            Timeout for backend HTTP requests in milliseconds (default: 10000)
+  --instructions-file <path>           Text file with the MCP initialize instructions; takes precedence
+                                       over LISPLY_INSTRUCTIONS and LISPLY_INSTRUCTIONS_FILE (see
+                                       "Initialize Instructions" below)
   -h, --help                           Display help for command
 ```
 
@@ -431,6 +434,32 @@ service process):
 | `SERVER_NAME` or `LISPLY_SERVER_NAME` | MCP server name for tool prefixing | lisply-mcp |
 | `TRUST_AS_SANDBOX` or `LISPLY_TRUST_AS_SANDBOX` | Advertise backend as an explicitly trusted sandbox in tool metadata | true |
 | `SANDBOX_NOTE` or `LISPLY_SANDBOX_NOTE` | Override the sandbox-note text shown in tool metadata | (built-in note) |
+| `LISPLY_INSTRUCTIONS` (prefixed form only) | Text of the MCP initialize instructions | (by backend kind) |
+| `LISPLY_INSTRUCTIONS_FILE` (prefixed form only) | Path to a text file with the MCP initialize instructions | (none) |
+
+### Initialize Instructions
+
+The wrapper returns an `instructions` string in its MCP `initialize`
+response, which MCP clients typically add to the agent's system
+prompt. The text comes from the first of these that is set and yields
+non-empty text:
+
+1. `--instructions-file <path>`: a text file named on the command line.
+2. `LISPLY_INSTRUCTIONS`: the instructions text itself.
+3. `LISPLY_INSTRUCTIONS_FILE`: the path of a text file. It is not read
+   when `--instructions-file` is given.
+4. A built-in default chosen by backend kind: Gendl, Emacs, or generic.
+
+The two variables are read with the `LISPLY_` prefix only; a bare
+`INSTRUCTIONS` or `INSTRUCTIONS_FILE` is ignored. A file that is empty
+or cannot be read (the log carries a warning) is skipped.
+
+The backend kind is detected at startup, chiefly from the tools the
+backend lists: `describe_object`, `gendl_messages` or `gendl_check`
+for Gendl, `lisply_search` for Emacs. When the backend does not answer
+that probe, for example because it requires an admin secret the wrapper
+was not given, the wrapper uses the generic instructions and logs a
+warning that names the failed probe and its HTTP status.
 
 ## Container Lifecycle: Docker Compose, Not This Wrapper
 
