@@ -79,7 +79,7 @@
           "name": "--admin-secret-file",
           "description": "Path of a file whose first line is the admin secret; read again when it changes, and keeps the secret off the command line",
           "isRequired": false,
-          "isSecret": true
+          "isSecret": false
         },
         {
           "type": "named",
@@ -154,7 +154,7 @@
           "name": "LISPLY_ADMIN_SECRET_FILE",
           "description": "Path of a file whose first line is the shared secret, read again when it changes; wins over LISPLY_ADMIN_SECRET",
           "isRequired": false,
-          "isSecret": true
+          "isSecret": false
         },
         {
           "name": "LISPLY_INSTRUCTIONS",
