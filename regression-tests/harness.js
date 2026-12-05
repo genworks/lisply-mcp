@@ -87,11 +87,15 @@ function rpc(method, params, timeoutMs = 30000) {
     throw new Error('initialize result missing non-empty instructions string');
   }
 
+  const getDocsListTool = tools.find((t) => t.name === pick('get_docs_list'));
+  if (!getDocsListTool) {
+    throw new Error('tools/list missing get_docs_list');
+  }
   const getDocsTool = tools.find((t) => t.name === pick('get_docs'));
   const getDocsIdDesc = getDocsTool && getDocsTool.inputSchema && getDocsTool.inputSchema.properties &&
     getDocsTool.inputSchema.properties.id && getDocsTool.inputSchema.properties.id.description;
-  if (typeof getDocsIdDesc !== 'string' || !getDocsIdDesc.includes('topic:cad-exchange') || !getDocsIdDesc.includes('ref:<pkg>:<symbol>')) {
-    throw new Error('get_docs id description missing updated SSoT hints: ' + getDocsIdDesc);
+  if (!getDocsTool || typeof getDocsIdDesc !== 'string' || getDocsIdDesc.trim().length === 0) {
+    throw new Error('get_docs tool missing non-empty id description: ' + getDocsIdDesc);
   }
   if (getDocsIdDesc.includes('yadd')) {
     throw new Error('get_docs id description still contains stale yadd hint: ' + getDocsIdDesc);

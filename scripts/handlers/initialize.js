@@ -34,30 +34,41 @@ const EMACS_DEFAULT_INSTRUCTIONS = [
 const GENERIC_DEFAULT_INSTRUCTIONS = [
   'Lisply Lisp Backend (MCP)',
   '- Only the first top-level form in lisp_eval runs; wrap multiple expressions in (progn ...).',
-  '- Call get_docs_list() and get_docs(id=...) to inspect available documentation, topic guides, or symbol references (e.g. "topic:cad-exchange", "ref:<pkg>:<symbol>", or "primer").'
+  '- Call get_docs_list() and get_docs(id=...) to inspect available documentation from the backend.'
 ].join('\n');
 
+function readInstructionsFile(filePath, logger) {
+  if (!filePath || String(filePath).trim().length === 0) return null;
+  try {
+    const content = fs.readFileSync(String(filePath).trim(), 'utf8').trim();
+    if (content.length > 0) {
+      return content;
+    }
+  } catch (err) {
+    if (logger && logger.warn) {
+      logger.warn(`Failed to read instructions file ${filePath}: ${err.message}`);
+    }
+  }
+  return null;
+}
+
 function resolveInstructions(config, logger) {
+  if (config.INSTRUCTIONS_FILE_FROM_CLI) {
+    const cliContent = readInstructionsFile(config.INSTRUCTIONS_FILE, logger);
+    if (cliContent) return cliContent;
+  }
   if (config.INSTRUCTIONS && String(config.INSTRUCTIONS).trim().length > 0) {
     return String(config.INSTRUCTIONS).trim();
   }
-  if (config.INSTRUCTIONS_FILE && String(config.INSTRUCTIONS_FILE).trim().length > 0) {
-    try {
-      const content = fs.readFileSync(config.INSTRUCTIONS_FILE, 'utf8').trim();
-      if (content.length > 0) {
-        return content;
-      }
-    } catch (err) {
-      if (logger && logger.warn) {
-        logger.warn(`Failed to read instructions file ${config.INSTRUCTIONS_FILE}: ${err.message}`);
-      }
-    }
+  if (!config.INSTRUCTIONS_FILE_FROM_CLI) {
+    const envFileContent = readInstructionsFile(config.INSTRUCTIONS_FILE, logger);
+    if (envFileContent) return envFileContent;
   }
-  const name = (config.SERVER_NAME || '').toLowerCase();
-  if (/(?:gendl|\bgdl\b|bridge|engine|guild)/.test(name)) {
+  const kind = (config.BACKEND_KIND || 'generic').toLowerCase();
+  if (kind === 'gendl') {
     return GENDL_DEFAULT_INSTRUCTIONS;
   }
-  if (/(?:emacs|ready)/.test(name)) {
+  if (kind === 'emacs') {
     return EMACS_DEFAULT_INSTRUCTIONS;
   }
   return GENERIC_DEFAULT_INSTRUCTIONS;

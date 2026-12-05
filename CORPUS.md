@@ -66,7 +66,7 @@ Rules that keep every producer's output interchangeable:
   heading (`*`).  Adjacent small segments are packed up to the budget
   (default 24 lines, 1200 characters); a segment over budget is cut
   into fixed windows of that size; a leading comment block of 8 lines
-  or more (a licence header) stands alone.  Files with no recognised
+  or more (a license header) stands alone.  Files with no recognized
   structure are cut into fixed windows.  No line of a file is left out.
 - **Every snippet respects the character budget** whatever its line
   count: a single line longer than the budget is stored truncated.

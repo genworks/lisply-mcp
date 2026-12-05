@@ -8,8 +8,8 @@ LABEL io.modelcontextprotocol.server.name="io.github.genworks/lisply-mcp" \
 
 WORKDIR /app
 
-COPY package.json ./
-RUN npm install --omit=dev && npm cache clean --force
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
 
 COPY scripts/ ./scripts/
 COPY README.md COPYING.txt CORPUS.md BACKEND-REQS.md server.json ./

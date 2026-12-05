@@ -77,21 +77,22 @@ startCommand:
         "--request-timeout-ms", String(config.requestTimeoutMs ?? 10000),
         "--log-file", config.logFile || "/tmp/lisply-mcp-wrapper.log"
       ];
-      if (config.adminSecret) {
-        args.push("--admin-secret", config.adminSecret);
-      }
       if (config.adminSecretHeader) {
         args.push("--admin-secret-header", config.adminSecretHeader);
       }
       if (config.debug) {
         args.push("--debug");
       }
+      const env = {
+        LISPLY_TRUST_AS_SANDBOX: String(config.trustAsSandbox ?? true)
+      };
+      if (config.adminSecret) {
+        env.LISPLY_ADMIN_SECRET = config.adminSecret;
+      }
       return {
         command: "node",
         args,
-        env: {
-          LISPLY_TRUST_AS_SANDBOX: String(config.trustAsSandbox ?? true)
-        }
+        env
       };
     }
 exampleConfig:

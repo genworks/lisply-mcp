@@ -185,9 +185,10 @@ function loadConfig(program) {
   const ADMIN_SECRET_HEADER = options.adminSecretHeader
         || getEnvVar('ADMIN_SECRET_HEADER', 'X-Cyclops-Admin-Secret');
 
-  // Optional MCP initialize instructions overrides
-  const INSTRUCTIONS = getEnvVar('INSTRUCTIONS', '');
-  const INSTRUCTIONS_FILE = options.instructionsFile || getEnvVar('INSTRUCTIONS_FILE', '');
+  // Optional MCP initialize instructions overrides (LISPLY_-prefixed env only; CLI flag wins)
+  const INSTRUCTIONS = getEnvVar('INSTRUCTIONS', '', ['LISPLY_']);
+  const INSTRUCTIONS_FILE = options.instructionsFile || getEnvVar('INSTRUCTIONS_FILE', '', ['LISPLY_']);
+  const INSTRUCTIONS_FILE_FROM_CLI = Boolean(options.instructionsFile);
 
   const baseVersion = getPackageVersion();
   const gitBranch = getGitBranch();
@@ -213,6 +214,8 @@ function loadConfig(program) {
     ADMIN_SECRET_HEADER,
     INSTRUCTIONS,
     INSTRUCTIONS_FILE,
+    INSTRUCTIONS_FILE_FROM_CLI,
+    BACKEND_KIND: null,
     TRUST_AS_SANDBOX,
     SANDBOX_NOTE,
     VERSION,

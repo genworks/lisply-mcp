@@ -73,6 +73,96 @@ function getBackendConnectionInfo(config, logger) {
   return { hostname, port };
 }
 
+function buildAdminHeaders(config) {
+  if (!config || !config.ADMIN_SECRET) return {};
+  const headerName = config.ADMIN_SECRET_HEADER || 'X-Cyclops-Admin-Secret';
+  return { [headerName]: config.ADMIN_SECRET };
+}
+
+function probeHttpGet(hostname, port, path, config, timeoutMs = 2000) {
+  return new Promise((resolve) => {
+    const req = http.request({
+      hostname,
+      port,
+      path,
+      method: 'GET',
+      headers: buildAdminHeaders(config),
+      timeout: timeoutMs
+    }, (res) => {
+      let body = '';
+      res.on('data', chunk => body += chunk);
+      res.on('end', () => resolve({ statusCode: res.statusCode, body }));
+    });
+    req.on('timeout', () => { try { req.destroy(); } catch (e) { /* ignore */ } resolve(null); });
+    req.on('error', () => resolve(null));
+    req.end();
+  });
+}
+
+function detectKindFromPing(pingBody) {
+  if (!pingBody) return null;
+  const trimmed = String(pingBody).trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    const marker = String(parsed.backend || parsed.kind || parsed.type || '').toLowerCase();
+    if (/gendl|\bgdl\b/.test(marker) || parsed.capabilities?.gendl === true) return 'gendl';
+    if (/emacs|readymacs/.test(marker) || parsed.capabilities?.emacs === true) return 'emacs';
+  } catch (e) {
+    const lower = trimmed.toLowerCase();
+    if (/(?:gendl|\bgdl\b)/.test(lower)) return 'gendl';
+    if (/(?:emacs|readymacs)/.test(lower)) return 'emacs';
+  }
+  return null;
+}
+
+async function probeBackendKind(config, logger, pingBody = '') {
+  const fromPing = detectKindFromPing(pingBody);
+  if (fromPing) {
+    config.BACKEND_KIND = fromPing;
+    logger.info(`Detected backend kind from ping: ${fromPing}`);
+    return fromPing;
+  }
+
+  const { hostname, port } = getBackendConnectionInfo(config, logger);
+  const toolsRes = await probeHttpGet(hostname, port, `${config.BASE_PATH}/tools/list`, config);
+  if (toolsRes && toolsRes.statusCode === 200 && toolsRes.body) {
+    try {
+      const toolsJson = JSON.parse(toolsRes.body);
+      const tools = Array.isArray(toolsJson.tools) ? toolsJson.tools : [];
+      if (tools.some(t => ['describe_object', 'gendl_messages', 'gendl_check'].includes(t.name))) {
+        config.BACKEND_KIND = 'gendl';
+        logger.info('Detected backend kind from tools/list: gendl');
+        return 'gendl';
+      }
+      if (tools.some(t => t.name === 'lisply_search')) {
+        config.BACKEND_KIND = 'emacs';
+        logger.info('Detected backend kind from tools/list: emacs');
+        return 'emacs';
+      }
+    } catch (e) { /* ignore parse errors and try docs/list */ }
+  }
+
+  const docsRes = await probeHttpGet(hostname, port, `${config.BASE_PATH}/docs/list`, config);
+  if (docsRes && docsRes.statusCode === 200 && docsRes.body) {
+    const body = docsRes.body;
+    if (body.includes('topic:cad-exchange') || body.includes('claude-gendl-md')) {
+      config.BACKEND_KIND = 'gendl';
+      logger.info('Detected backend kind from docs/list: gendl');
+      return 'gendl';
+    }
+    if (body.includes('primer')) {
+      config.BACKEND_KIND = 'emacs';
+      logger.info('Detected backend kind from docs/list: emacs');
+      return 'emacs';
+    }
+  }
+
+  config.BACKEND_KIND = 'generic';
+  logger.info('Backend kind defaulted to generic');
+  return 'generic';
+}
+
 /**
  * Check if backend service is available via HTTP ping
  */
@@ -87,6 +177,7 @@ function checkBackendAvailability(config, logger) {
       port,
       path: config.PING_ENDPOINT,
       method: 'GET',
+      headers: buildAdminHeaders(config),
       timeout: 5000
     };
 
@@ -96,7 +187,9 @@ function checkBackendAvailability(config, logger) {
       res.on('end', () => {
         if (res.statusCode === 200 && body.length > 0) {
           logger.info(`Backend available. Response: ${body.trim()}`);
-          resolve(true);
+          probeBackendKind(config, logger, body)
+            .catch(() => { config.BACKEND_KIND = config.BACKEND_KIND || 'generic'; })
+            .finally(() => resolve(true));
         } else {
           logger.warn(`Backend ping failed. Status: ${res.statusCode}`);
           resolve(false);
@@ -291,6 +384,7 @@ function startMcpWrapper(config, logger, handlers) {
 module.exports = {
   getBackendConnectionInfo,
   checkBackendAvailability,
+  probeBackendKind,
   makeHttpRequest,
   resetBackendAgent,
   startMcpWrapper
