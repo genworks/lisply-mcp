@@ -79,6 +79,11 @@ function buildAdminHeaders(config) {
   return { [headerName]: config.ADMIN_SECRET };
 }
 
+/**
+ * GET a backend path for the kind probe.  Always resolves: with
+ * { statusCode, body } when the backend answered, or with { failure }
+ * (a short phrase for the log) when it did not.
+ */
 function probeHttpGet(hostname, port, path, config, timeoutMs = 2000) {
   return new Promise((resolve) => {
     const req = http.request({
@@ -93,10 +98,25 @@ function probeHttpGet(hostname, port, path, config, timeoutMs = 2000) {
       res.on('data', chunk => body += chunk);
       res.on('end', () => resolve({ statusCode: res.statusCode, body }));
     });
-    req.on('timeout', () => { try { req.destroy(); } catch (e) { /* ignore */ } resolve(null); });
-    req.on('error', () => resolve(null));
+    req.on('timeout', () => {
+      try { req.destroy(); } catch (e) { /* ignore */ }
+      resolve({ failure: `timeout after ${timeoutMs}ms` });
+    });
+    // Report the error code only: an error message is free text.
+    req.on('error', (error) => resolve({ failure: `request error ${error.code || 'unknown'}` }));
     req.end();
   });
+}
+
+/**
+ * How a kind probe that identified nothing went, for the log: the HTTP
+ * status or the failure, never a response body or a header value
+ * (either could hold a secret).
+ */
+function describeProbe(name, res, note) {
+  if (res.failure) return `${name}: ${res.failure}`;
+  if (res.statusCode !== 200) return `${name}: HTTP ${res.statusCode}`;
+  return `${name}: HTTP 200, ${note}`;
 }
 
 function detectKindFromPing(pingBody) {
@@ -125,41 +145,69 @@ async function probeBackendKind(config, logger, pingBody = '') {
   }
 
   const { hostname, port } = getBackendConnectionInfo(config, logger);
+
+  // What each probe that identified nothing reported, and whether one
+  // of them failed (as opposed to answering without a known marker).
+  const outcomes = [];
+  let probeFailed = false;
+
   const toolsRes = await probeHttpGet(hostname, port, `${config.BASE_PATH}/tools/list`, config);
-  if (toolsRes && toolsRes.statusCode === 200 && toolsRes.body) {
+  let tools = null;
+  if (toolsRes.statusCode === 200 && toolsRes.body) {
     try {
       const toolsJson = JSON.parse(toolsRes.body);
-      const tools = Array.isArray(toolsJson.tools) ? toolsJson.tools : [];
-      if (tools.some(t => ['describe_object', 'gendl_messages', 'gendl_check'].includes(t.name))) {
-        config.BACKEND_KIND = 'gendl';
-        logger.info('Detected backend kind from tools/list: gendl');
-        return 'gendl';
-      }
-      if (tools.some(t => t.name === 'lisply_search')) {
-        config.BACKEND_KIND = 'emacs';
-        logger.info('Detected backend kind from tools/list: emacs');
-        return 'emacs';
-      }
-    } catch (e) { /* ignore parse errors and try docs/list */ }
+      if (Array.isArray(toolsJson.tools)) tools = toolsJson.tools;
+    } catch (e) { /* not JSON: reported below, then try docs/list */ }
+  }
+  if (tools) {
+    if (tools.some(t => t && ['describe_object', 'gendl_messages', 'gendl_check'].includes(t.name))) {
+      config.BACKEND_KIND = 'gendl';
+      logger.info('Detected backend kind from tools/list: gendl');
+      return 'gendl';
+    }
+    if (tools.some(t => t && t.name === 'lisply_search')) {
+      config.BACKEND_KIND = 'emacs';
+      logger.info('Detected backend kind from tools/list: emacs');
+      return 'emacs';
+    }
+    outcomes.push(describeProbe('tools/list', toolsRes, 'no Gendl or Emacs tool'));
+  } else {
+    probeFailed = true;
+    outcomes.push(describeProbe('tools/list', toolsRes, 'no tool list in the body'));
   }
 
   const docsRes = await probeHttpGet(hostname, port, `${config.BASE_PATH}/docs/list`, config);
-  if (docsRes && docsRes.statusCode === 200 && docsRes.body) {
+  if (docsRes.statusCode === 200 && docsRes.body) {
     const body = docsRes.body;
     if (body.includes('topic:cad-exchange') || body.includes('claude-gendl-md')) {
       config.BACKEND_KIND = 'gendl';
       logger.info('Detected backend kind from docs/list: gendl');
       return 'gendl';
     }
-    if (body.includes('primer')) {
-      config.BACKEND_KIND = 'emacs';
-      logger.info('Detected backend kind from docs/list: emacs');
-      return 'emacs';
-    }
+    // No Emacs rule here: the document ids an Emacs backend lists (a
+    // "primer" among them) are not peculiar to Emacs.  An Emacs backend
+    // is recognized by its lisply_search tool, above.
+    outcomes.push(describeProbe('docs/list', docsRes, 'no Gendl document'));
+  } else if (docsRes.statusCode === 404) {
+    // docs/list is optional; a backend without one has not failed.
+    outcomes.push(describeProbe('docs/list', docsRes));
+  } else {
+    probeFailed = true;
+    outcomes.push(describeProbe('docs/list', docsRes, 'empty body'));
   }
 
   config.BACKEND_KIND = 'generic';
-  logger.info('Backend kind defaulted to generic');
+  if (probeFailed) {
+    const refused = [toolsRes, docsRes].some(r => r.statusCode === 401 || r.statusCode === 403);
+    const hint = !refused ? ''
+      : (config.ADMIN_SECRET
+          ? ' The backend refused the admin secret it was sent; check LISPLY_ADMIN_SECRET and LISPLY_ADMIN_SECRET_HEADER.'
+          : ' The backend may require an admin secret (LISPLY_ADMIN_SECRET).');
+    logger.warn(`Backend kind defaulted to generic: could not identify the backend (${outcomes.join('; ')}). ` +
+                `A Gendl or Emacs backend gets the generic instructions in this state.${hint}`);
+  } else {
+    logger.info(`Backend kind defaulted to generic (${outcomes.join('; ')})`);
+  }
   return 'generic';
 }
 
@@ -188,7 +236,10 @@ function checkBackendAvailability(config, logger) {
         if (res.statusCode === 200 && body.length > 0) {
           logger.info(`Backend available. Response: ${body.trim()}`);
           probeBackendKind(config, logger, body)
-            .catch(() => { config.BACKEND_KIND = config.BACKEND_KIND || 'generic'; })
+            .catch((error) => {
+              config.BACKEND_KIND = config.BACKEND_KIND || 'generic';
+              logger.warn(`Backend kind probe failed (${error.code || error.name || 'error'}); using ${config.BACKEND_KIND}`);
+            })
             .finally(() => resolve(true));
         } else {
           logger.warn(`Backend ping failed. Status: ${res.statusCode}`);
