@@ -184,6 +184,10 @@ function loadConfig(program) {
   const ADMIN_SECRET = options.adminSecret || getEnvVar('ADMIN_SECRET', '');
   const ADMIN_SECRET_HEADER = options.adminSecretHeader
         || getEnvVar('ADMIN_SECRET_HEADER', 'X-Cyclops-Admin-Secret');
+  // Or a file holding the secret (its first line), read again whenever
+  // it changes, so the secret stays out of argv and rotates without a
+  // restart -- e.g. a Gendl backend's X-Lisply-Secret.
+  const ADMIN_SECRET_FILE = options.adminSecretFile || getEnvVar('ADMIN_SECRET_FILE', '');
 
   // Optional MCP initialize instructions overrides (LISPLY_-prefixed env only; CLI flag wins)
   const INSTRUCTIONS = getEnvVar('INSTRUCTIONS', '', ['LISPLY_']);
@@ -212,6 +216,7 @@ function loadConfig(program) {
     DEBUG_MODE,
     ADMIN_SECRET,
     ADMIN_SECRET_HEADER,
+    ADMIN_SECRET_FILE,
     INSTRUCTIONS,
     INSTRUCTIONS_FILE,
     INSTRUCTIONS_FILE_FROM_CLI,

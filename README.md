@@ -331,6 +331,16 @@ were to go "haywire." Therefore, best practices are:
 - Consider taking steps to [limit RAM and CPU
   usage](https://docs.docker.com/engine/containers/resource_constraints/)
   of the container.
+
+- Have the backend require a secret, and give the wrapper the same
+  one. A Gendl backend requires the `X-Lisply-Secret` header once a
+  secret is configured (see "Securing the Endpoints" in the README of
+  Gendl's `gwl/lisply-backend`), and `--admin-secret-file <path>
+  --admin-secret-header X-Lisply-Secret` sends it on every request,
+  the startup availability check included, without the secret ever
+  appearing on a command line. A backend whose port anyone else can
+  reach should never run without one, and no public proxy should route
+  `/lisply` to it.
   
 
 ### Code Modules/Files
@@ -400,6 +410,11 @@ Options:
   --server-name <name>                 MCP server name for tool prefixing (default: lisply-mcp)
   --eval-timeout <ms>                  Timeout for Lisp evaluation in milliseconds (default: 30000)
   --request-timeout-ms <ms>            Timeout for backend HTTP requests in milliseconds (default: 10000)
+  --admin-secret <secret>              Secret sent as a header on every backend request
+  --admin-secret-header <name>         That header's name (default: X-Cyclops-Admin-Secret;
+                                       a Gendl backend wants X-Lisply-Secret)
+  --admin-secret-file <path>           Read the secret from this file's first line instead (kept
+                                       out of argv; read again whenever the file changes)
   --instructions-file <path>           Text file with the MCP initialize instructions; takes precedence
                                        over LISPLY_INSTRUCTIONS and LISPLY_INSTRUCTIONS_FILE (see
                                        "Initialize Instructions" below)
@@ -434,6 +449,9 @@ service process):
 | `SERVER_NAME` or `LISPLY_SERVER_NAME` | MCP server name for tool prefixing | lisply-mcp |
 | `TRUST_AS_SANDBOX` or `LISPLY_TRUST_AS_SANDBOX` | Advertise backend as an explicitly trusted sandbox in tool metadata | true |
 | `SANDBOX_NOTE` or `LISPLY_SANDBOX_NOTE` | Override the sandbox-note text shown in tool metadata | (built-in note) |
+| `ADMIN_SECRET` or `LISPLY_ADMIN_SECRET` | Secret sent as a header on every backend request | (none) |
+| `ADMIN_SECRET_HEADER` or `LISPLY_ADMIN_SECRET_HEADER` | That header's name | X-Cyclops-Admin-Secret |
+| `ADMIN_SECRET_FILE` or `LISPLY_ADMIN_SECRET_FILE` | File whose first line is the secret (re-read when it changes) | (none) |
 | `LISPLY_INSTRUCTIONS` (prefixed form only) | Text of the MCP initialize instructions | (by backend kind) |
 | `LISPLY_INSTRUCTIONS_FILE` (prefixed form only) | Path to a text file with the MCP initialize instructions | (none) |
 
