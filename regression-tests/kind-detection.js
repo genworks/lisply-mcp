@@ -17,8 +17,14 @@
 //   - the get_docs id description the wrapper advertises,
 //   - the log line that reports the kind probe, and that neither the
 //     admin secret nor a refusal body reaches the log,
-//   - --instructions-file over LISPLY_INSTRUCTIONS over
-//     LISPLY_INSTRUCTIONS_FILE over the built-in default.
+//   - that a secret from --admin-secret, LISPLY_ADMIN_SECRET or
+//     --admin-secret-file rides on every request, the startup check and
+//     the kind probe included,
+//   - the precedence of the instructions: --instructions-file, then
+//     LISPLY_INSTRUCTIONS, then LISPLY_INSTRUCTIONS_FILE, then the
+//     backend's own (served at /lisply/instructions), then the built-in
+//     default for the kind, then the generic one; and that the backend
+//     is not asked when the user set any of the first three.
 //
 // Usage: node kind-detection.js [--wrapper <path to mcp-wrapper.js>]
 // Prints one block per case, then PASS or the failed checks (exit 1).
@@ -52,7 +58,7 @@ const WRAPPER_ENV_NAMES = [
   'ENDPOINT_PREFIX', 'LISP_EVAL_ENDPOINT', 'HTTP_REQUEST_ENDPOINT', 'PING_ENDPOINT',
   'SERVER_NAME', 'EVAL_TIMEOUT', 'REQUEST_TIMEOUT_MS', 'LOG_FILE', 'DEBUG_MODE',
   'TRUST_AS_SANDBOX', 'SANDBOX_NOTE', 'ADMIN_SECRET', 'ADMIN_SECRET_HEADER',
-  'INSTRUCTIONS', 'INSTRUCTIONS_FILE'
+  'ADMIN_SECRET_FILE', 'INSTRUCTIONS', 'INSTRUCTIONS_FILE'
 ];
 
 function cleanEnv(extra) {
@@ -131,11 +137,12 @@ function runWrapper(port, { args = [], env = {}, toolsList = true } = {}) {
   });
 }
 
+/** Start a mock backend, run BODY with its port and the server, stop it. */
 async function withBackend(options, body) {
   const server = createMockBackend(options);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
-    return await body(server.address().port);
+    return await body(server.address().port, server);
   } finally {
     await closeMockBackend(server);
   }
@@ -146,41 +153,70 @@ function check(caseName, ok, what) {
   if (!ok) failures.push(`${caseName}: ${what}`);
 }
 
-const withSecret = { LISPLY_ADMIN_SECRET: SECRET };
+const INSTRUCTIONS_PATH = '/lisply/instructions';
 
-// level: the level of the log line that reports the kind.
+// The admin secret in a file, as --admin-secret-file reads it: the
+// first line, the newline dropped.
+const secretFile = path.join(workDir, 'admin-secret');
+fs.writeFileSync(secretFile, SECRET + '\n', { mode: 0o600 });
+
+const withSecret = { LISPLY_ADMIN_SECRET: SECRET };
+const withSecretFile = ['--admin-secret-file', secretFile];
+
+// level:  the level of the log line that reports the kind.
 // probes: text the line must contain when the kind is a fallback.
+// sent:   the wrapper is given the secret, so every request it makes
+//         (the startup check and the kind probe included) must carry it.
 const KIND_CASES = [
   { name: 'gendl backend', backend: { kind: 'gendl' }, kind: 'gendl', level: 'INFO' },
   { name: 'emacs backend', backend: { kind: 'emacs' }, kind: 'emacs', level: 'INFO' },
   { name: 'generic backend with a primer doc', backend: { kind: 'generic' }, kind: 'generic', level: 'INFO' },
   { name: 'gendl backend, secret required, none sent', backend: { kind: 'gendl', secret: SECRET },
     kind: 'generic', level: 'WARN', probes: ['tools/list: HTTP 401', 'docs/list: HTTP 401'] },
-  { name: 'gendl backend, secret required and sent', backend: { kind: 'gendl', secret: SECRET },
-    env: withSecret, kind: 'gendl', level: 'INFO' },
+  { name: 'gendl backend, secret in LISPLY_ADMIN_SECRET', backend: { kind: 'gendl', secret: SECRET },
+    env: withSecret, sent: true, kind: 'gendl', level: 'INFO' },
+  { name: 'gendl backend, secret in --admin-secret', backend: { kind: 'gendl', secret: SECRET },
+    args: ['--admin-secret', SECRET], sent: true, kind: 'gendl', level: 'INFO' },
+  { name: 'gendl backend, secret in --admin-secret-file', backend: { kind: 'gendl', secret: SECRET },
+    args: withSecretFile, sent: true, kind: 'gendl', level: 'INFO' },
+  { name: 'gendl backend, secret in LISPLY_ADMIN_SECRET_FILE', backend: { kind: 'gendl', secret: SECRET },
+    env: { LISPLY_ADMIN_SECRET_FILE: secretFile }, sent: true, kind: 'gendl', level: 'INFO' },
+  { name: 'gendl backend, --admin-secret-file over a wrong LISPLY_ADMIN_SECRET',
+    backend: { kind: 'gendl', secret: SECRET }, args: withSecretFile,
+    env: { LISPLY_ADMIN_SECRET: 'not-the-secret' }, sent: true, kind: 'gendl', level: 'INFO' },
   { name: 'emacs backend, secret required, none sent', backend: { kind: 'emacs', secret: SECRET },
     kind: 'generic', level: 'WARN', probes: ['tools/list: HTTP 401', 'docs/list: HTTP 401'] },
-  { name: 'emacs backend, secret required and sent', backend: { kind: 'emacs', secret: SECRET },
-    env: withSecret, kind: 'emacs', level: 'INFO' },
+  { name: 'emacs backend, secret in LISPLY_ADMIN_SECRET', backend: { kind: 'emacs', secret: SECRET },
+    env: withSecret, sent: true, kind: 'emacs', level: 'INFO' },
+  { name: 'emacs backend, secret in --admin-secret-file', backend: { kind: 'emacs', secret: SECRET },
+    args: withSecretFile, sent: true, kind: 'emacs', level: 'INFO' },
   { name: 'gendl backend, tools/list and docs/list stall', backend: { kind: 'gendl', stall: true },
     toolsList: false, kind: 'generic', level: 'WARN', probes: ['tools/list: timeout', 'docs/list: timeout'] }
 ];
 
 async function runKindCase(c) {
-  const run = await withBackend(c.backend, (port) =>
-    runWrapper(port, { env: c.env, toolsList: c.toolsList !== false }));
+  let requests = [];
+  const run = await withBackend(c.backend, async (port, server) => {
+    const result = await runWrapper(port, { args: c.args, env: c.env, toolsList: c.toolsList !== false });
+    requests = server.requests.slice();
+    return result;
+  });
 
   const kindLines = run.log.filter((line) => /backend kind/i.test(line));
   const kindFromInstructions = KIND_BY_FIRST_LINE[firstLine(run.instructions)] || 'unknown';
   const detected = kindLines.map((line) => /Detected backend kind from [^:]+: (\w+)/.exec(line)).find(Boolean);
   const kindFromLog = detected ? detected[1]
     : (kindLines.some((line) => /defaulted to generic/.test(line)) ? 'generic' : 'unknown');
+  const withTheSecret = requests.filter((r) => r.sentSecret).length;
 
   console.log(`CASE ${c.name}`);
   console.log(`  kind (log / instructions): ${kindFromLog} / ${kindFromInstructions}`);
   console.log(`  instructions, first line:  ${firstLine(run.instructions)}`);
   console.log(`  get_docs id description:   ${run.getDocsIdDescription ||
     (run.toolsListError ? `(tools/list failed: ${run.toolsListError})` : '(tools/list not requested)')}`);
+  if (c.backend.secret) {
+    console.log(`  requests with the secret:  ${withTheSecret} of ${requests.length}`);
+  }
   for (const line of kindLines) console.log(`  log: ${line}`);
   console.log('');
 
@@ -197,6 +233,16 @@ async function runKindCase(c) {
   check(c.name, !kindLines.some((line) => line.includes(REFUSAL_BODY_MARKER)),
         'a refusal body is in the kind line');
 
+  if (c.sent) {
+    const without = requests.filter((r) => !r.sentSecret).map((r) => r.path);
+    check(c.name, without.length === 0, `sent without the secret: ${without.join(', ')}`);
+    for (const wanted of ['/lisply/ping-lisp', '/lisply/tools/list']) {
+      check(c.name, requests.some((r) => r.path === wanted), `the backend was never asked for ${wanted}`);
+    }
+  } else if (c.backend.secret) {
+    check(c.name, withTheSecret === 0, 'a request carried the secret, but the wrapper was given none');
+  }
+
   const description = run.getDocsIdDescription;
   if (description) {
     if (c.kind === 'gendl') {
@@ -207,43 +253,112 @@ async function runKindCase(c) {
     if (c.kind === 'generic') {
       check(c.name, !description.includes('primer'), 'get_docs offers the primer to a generic backend');
     }
-  } else if (c.toolsList !== false && !(c.backend.secret && !c.env)) {
+  } else if (c.toolsList !== false && !(c.backend.secret && !c.sent)) {
     check(c.name, false, `no get_docs id description (${run.toolsListError})`);
   }
 }
 
+// The precedence of the instructions, level by level.  Each group runs
+// against one backend; `asked` says whether the wrapper may ask that
+// backend for its own instructions, and `source` is what the wrapper's
+// log must name as the origin of the text.
 async function runPrecedenceCases() {
   const flagFile = path.join(workDir, 'flag-instructions.txt');
   const envFile = path.join(workDir, 'env-instructions.txt');
   fs.writeFileSync(flagFile, 'FROM --instructions-file\n');
   fs.writeFileSync(envFile, 'FROM LISPLY_INSTRUCTIONS_FILE\n');
   const flag = ['--instructions-file', flagFile];
+  const missingFlag = ['--instructions-file', path.join(workDir, 'no-such-file.txt')];
   const envText = { LISPLY_INSTRUCTIONS: 'FROM LISPLY_INSTRUCTIONS' };
   const envPath = { LISPLY_INSTRUCTIONS_FILE: envFile };
+  const unprefixed = { INSTRUCTIONS: 'FROM INSTRUCTIONS', INSTRUCTIONS_FILE: envFile };
+  const served = 'FROM THE BACKEND\n- its second line';
   const gendlDefault = firstLine(defaults.GENDL_DEFAULT_INSTRUCTIONS);
+  const emacsDefault = firstLine(defaults.EMACS_DEFAULT_INSTRUCTIONS);
+  const genericDefault = firstLine(defaults.GENERIC_DEFAULT_INSTRUCTIONS);
 
-  const cases = [
-    { name: 'flag + LISPLY_INSTRUCTIONS + LISPLY_INSTRUCTIONS_FILE', args: flag,
-      env: { ...envText, ...envPath }, expect: 'FROM --instructions-file' },
-    { name: 'LISPLY_INSTRUCTIONS + LISPLY_INSTRUCTIONS_FILE', env: { ...envText, ...envPath },
-      expect: 'FROM LISPLY_INSTRUCTIONS' },
-    { name: 'LISPLY_INSTRUCTIONS_FILE only', env: envPath, expect: 'FROM LISPLY_INSTRUCTIONS_FILE' },
-    { name: 'unprefixed INSTRUCTIONS + INSTRUCTIONS_FILE (not read)',
-      env: { INSTRUCTIONS: 'FROM INSTRUCTIONS', INSTRUCTIONS_FILE: envFile }, expect: gendlDefault },
-    { name: 'nothing set (built-in default for a Gendl backend)', expect: gendlDefault }
+  const groups = [
+    { backend: 'a Gendl backend that serves its own instructions',
+      options: { kind: 'gendl', instructions: served },
+      cases: [
+        { name: '--instructions-file + LISPLY_INSTRUCTIONS + LISPLY_INSTRUCTIONS_FILE', args: flag,
+          env: { ...envText, ...envPath }, expect: 'FROM --instructions-file',
+          source: '--instructions-file', asked: false },
+        { name: 'LISPLY_INSTRUCTIONS + LISPLY_INSTRUCTIONS_FILE', env: { ...envText, ...envPath },
+          expect: 'FROM LISPLY_INSTRUCTIONS', source: 'LISPLY_INSTRUCTIONS', asked: false },
+        { name: 'LISPLY_INSTRUCTIONS_FILE only', env: envPath,
+          expect: 'FROM LISPLY_INSTRUCTIONS_FILE', source: 'LISPLY_INSTRUCTIONS_FILE', asked: false },
+        { name: 'nothing set', expect: 'FROM THE BACKEND', whole: served, source: 'the backend', asked: true },
+        { name: 'unprefixed INSTRUCTIONS + INSTRUCTIONS_FILE (not read)', env: unprefixed,
+          expect: 'FROM THE BACKEND', source: 'the backend', asked: true },
+        { name: '--instructions-file names a missing file', args: missingFlag,
+          expect: 'FROM THE BACKEND', source: 'the backend', asked: true }
+      ] },
+    { backend: 'a Gendl backend that serves none',
+      options: { kind: 'gendl' },
+      cases: [
+        { name: '--instructions-file + LISPLY_INSTRUCTIONS + LISPLY_INSTRUCTIONS_FILE', args: flag,
+          env: { ...envText, ...envPath }, expect: 'FROM --instructions-file',
+          source: '--instructions-file', asked: false },
+        { name: 'LISPLY_INSTRUCTIONS_FILE only', env: envPath,
+          expect: 'FROM LISPLY_INSTRUCTIONS_FILE', source: 'LISPLY_INSTRUCTIONS_FILE', asked: false },
+        { name: 'nothing set', expect: gendlDefault, source: 'the built-in Gendl default', asked: true },
+        { name: 'unprefixed INSTRUCTIONS + INSTRUCTIONS_FILE (not read)', env: unprefixed,
+          expect: gendlDefault, source: 'the built-in Gendl default', asked: true }
+      ] },
+    { backend: 'an Emacs backend that serves none',
+      options: { kind: 'emacs' },
+      cases: [
+        { name: 'nothing set', expect: emacsDefault, source: 'the built-in Emacs default', asked: true }
+      ] },
+    { backend: 'a backend of no known kind that serves none',
+      options: { kind: 'generic' },
+      cases: [
+        { name: 'nothing set', expect: genericDefault, source: 'the built-in generic default', asked: true }
+      ] },
+    { backend: 'a Gendl backend that serves its own instructions and requires a secret',
+      options: { kind: 'gendl', instructions: served, secret: SECRET },
+      cases: [
+        { name: 'secret in --admin-secret-file', args: withSecretFile,
+          expect: 'FROM THE BACKEND', source: 'the backend', asked: true, sent: true },
+        { name: 'no secret sent', expect: genericDefault, source: 'the built-in generic default',
+          asked: true, sent: false }
+      ] }
   ];
 
-  await withBackend({ kind: 'gendl' }, async (port) => {
-    for (const c of cases) {
-      const run = await runWrapper(port, { args: c.args, env: c.env, toolsList: false });
-      const name = `instructions: ${c.name}`;
-      console.log(`CASE ${name}`);
-      console.log(`  instructions, first line:  ${firstLine(run.instructions)}`);
-      console.log('');
-      check(name, firstLine(run.instructions) === c.expect,
-            `got "${firstLine(run.instructions)}", expected "${c.expect}"`);
-    }
-  });
+  for (const group of groups) {
+    await withBackend(group.options, async (port, server) => {
+      for (const c of group.cases) {
+        server.requests.length = 0;
+        const run = await runWrapper(port, { args: c.args, env: c.env, toolsList: false });
+        const asks = server.requests.filter((r) => r.path === INSTRUCTIONS_PATH);
+        const sourceLine = run.log.find((line) => /instructions from /.test(line));
+        const name = `instructions, ${group.backend}: ${c.name}`;
+
+        console.log(`CASE ${name}`);
+        console.log(`  instructions, first line:  ${firstLine(run.instructions)}`);
+        console.log(`  backend asked for its own: ${asks.length ? 'yes' : 'no'}`);
+        console.log(`  log: ${sourceLine || '(no line names the source)'}`);
+        console.log('');
+
+        check(name, firstLine(run.instructions) === c.expect,
+              `got "${firstLine(run.instructions)}", expected "${c.expect}"`);
+        if (c.whole) {
+          check(name, run.instructions === c.whole, 'the backend\'s instructions did not arrive whole');
+        }
+        check(name, Boolean(sourceLine) && sourceLine.endsWith(`(instructions from ${c.source})`),
+              `the log should say the instructions are from ${c.source}`);
+        check(name, asks.length === (c.asked ? 1 : 0),
+              c.asked ? `the backend was asked for its instructions ${asks.length} times, expected once`
+                : 'the backend was asked for its instructions although the user set them');
+        if (c.sent === true) {
+          check(name, asks.every((r) => r.sentSecret), 'the request for instructions went without the secret');
+        }
+        check(name, !run.log.some((line) => line.includes(SECRET)), 'the admin secret is in the log');
+        check(name, !run.log.some((line) => line.includes(REFUSAL_BODY_MARKER)), 'a refusal body is in the log');
+      }
+    });
+  }
 }
 
 (async () => {

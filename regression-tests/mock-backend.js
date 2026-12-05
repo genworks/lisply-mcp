@@ -15,10 +15,13 @@
 // a Lisp: lisp-eval knows (+ ...), (list ...) and (error ...) only,
 // enough for harness.js.
 //
-// As a module:  createMockBackend({ kind, secret, secretHeader, stall })
+// As a module:  createMockBackend({ kind, secret, secretHeader, stall,
+//                                   instructions })
+//               The server records what it was asked in server.requests:
+//               { method, path, sentSecret } for each request.
 // As a program: node mock-backend.js --kind gendl|emacs|generic
 //                 [--port 19081] [--secret <s>] [--secret-header <name>]
-//                 [--stall]
+//                 [--stall] [--instructions <text>]
 //
 //   kind    gendl:   tools include describe_object, gendl_messages and
 //                    gendl_check; docs include topic:cad-exchange
@@ -28,6 +31,10 @@
 //   secret  every endpoint but the ping answers 401 unless the request
 //           carries the secret in the secret header
 //   stall   tools/list and docs/list never answer (probe timeout)
+//   instructions
+//           the text served at /lisply/instructions, the backend's own
+//           guidance for MCP initialize; without it that path is a 404,
+//           as on a backend that serves none
 //
 // The server binds 127.0.0.1 only.
 
@@ -104,6 +111,7 @@ function createMockBackend(options = {}) {
   const secret = options.secret || null;
   const secretHeader = (options.secretHeader || DEFAULT_SECRET_HEADER).toLowerCase();
   const stall = Boolean(options.stall);
+  const instructions = options.instructions || null;
   const prefix = '/lisply';
 
   const send = (res, status, type, body) => {
@@ -112,8 +120,10 @@ function createMockBackend(options = {}) {
   };
   const sendJson = (res, status, object) => send(res, status, 'application/json', JSON.stringify(object));
 
-  return http.createServer((req, res) => {
+  const requests = [];
+  const server = http.createServer((req, res) => {
     const path = req.url.split('?')[0];
+    requests.push({ method: req.method, path, sentSecret: Boolean(secret) && req.headers[secretHeader] === secret });
 
     // The ping stays open when a secret is set, as on the real backends.
     if (path === `${prefix}/ping-lisp`) {
@@ -132,6 +142,12 @@ function createMockBackend(options = {}) {
     if (path === `${prefix}/docs/list`) {
       if (stall) return undefined;
       return sendJson(res, 200, { docs: KIND_DOCS[kind] });
+    }
+
+    if (path === `${prefix}/instructions`) {
+      return instructions
+        ? send(res, 200, 'text/markdown', instructions)
+        : send(res, 404, 'text/plain', 'No instructions here');
     }
 
     if (path.startsWith(`${prefix}/docs/`)) {
@@ -157,6 +173,8 @@ function createMockBackend(options = {}) {
 
     return send(res, 404, 'text/plain', `Not found: ${path}`);
   });
+  server.requests = requests;
+  return server;
 }
 
 /** Stop a mock backend, dropping any stalled connections. */
@@ -188,7 +206,8 @@ if (require.main === module) {
     kind,
     secret: value('--secret', null),
     secretHeader: value('--secret-header', DEFAULT_SECRET_HEADER),
-    stall: argv.includes('--stall')
+    stall: argv.includes('--stall'),
+    instructions: value('--instructions', null)
   });
   server.listen(port, '127.0.0.1', () => {
     console.error(`Mock Lisply backend (${kind}) listening on 127.0.0.1:${server.address().port}`);
