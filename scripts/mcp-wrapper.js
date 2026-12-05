@@ -38,7 +38,7 @@ ensureDependencies();
 const { program } = require('commander');
 const { createLogger } = require('./lib/logger');
 const { loadConfig } = require('./lib/config');
-const { configureAdminAuth, checkBackendAvailability, startMcpWrapper } = require('./lib/server');
+const { configureAdminAuth, checkBackendAvailability, getBackendConnectionInfo, startMcpWrapper } = require('./lib/server');
 const handlers = require('./handlers');
 
 // Parse command line arguments
@@ -89,7 +89,10 @@ checkBackendAvailability(config, logger)
       startMcpWrapper(config, logger, handlers);
     } else {
       logger.error('Backend service is NOT available');
-      logger.error(`Expected backend at: ${config.BACKEND_HOST}:${config.HTTP_HOST_PORT}`);
+      // the address the check went to: the host port for a loopback
+      // backend, the container port for any other host
+      const { hostname, port } = getBackendConnectionInfo(config, logger);
+      logger.error(`Expected backend at: ${hostname}:${port}`);
       logger.error('');
       logger.error('Please ensure the docker-compose services are running:');
       logger.error('  cd ~/projects/basalt && ./basalt up');

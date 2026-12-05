@@ -29,7 +29,9 @@
 //     LISPLY_INSTRUCTIONS, then LISPLY_INSTRUCTIONS_FILE, then the
 //     backend's own (served at /lisply/instructions), then the built-in
 //     default for the kind, then the generic one; and that the backend
-//     is not asked when the user set any of the first three.
+//     is not asked when the user set any of the first three,
+//   - that with no backend to reach the wrapper exits with status 1 and
+//     its log names the host and port it tried.
 //
 // Usage: node kind-detection.js [--wrapper <path to mcp-wrapper.js>]
 // Prints one block per case, then PASS or the failed checks (exit 1).
@@ -441,9 +443,47 @@ async function runPrecedenceCases() {
   }
 }
 
+// With no backend to reach, the wrapper exits with status 1 and says
+// where it looked.  A host other than the loopback address is reached
+// on --http-port, not on --http-host-port; 127.0.0.2 is such a host
+// that never leaves this machine.
+async function runUnreachableCase() {
+  const name = 'no backend at a host other than the loopback address';
+  const closedPort = await withBackend({}, async (port) => port);   // was free a moment ago
+  const otherPort = closedPort === 9081 ? 9082 : 9081;
+  const tried = `127.0.0.2:${closedPort}`;
+  const { status, log } = await new Promise((resolve, reject) => {
+    const child = spawn('node', [
+      wrapperPath, '--backend-host', '127.0.0.2', '--http-port', String(closedPort),
+      '--http-host-port', String(otherPort), '--log-file', path.join(workDir, 'wrapper.log')
+    ], { stdio: ['ignore', 'ignore', 'pipe'], env: cleanEnv({}) });
+    let err = '';
+    const timer = setTimeout(() => { child.kill(); reject(new Error('timeout waiting for the wrapper to exit')); }, 30000);
+    child.stderr.on('data', (d) => { err += d.toString(); });
+    child.on('error', (e) => { clearTimeout(timer); reject(e); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ status: code, log: err.split('\n').filter(Boolean)
+        .map((line) => line.replace(/^\[MCP-WRAPPER\] \[[^\]]*\] /, '')) });
+    });
+  });
+  const expected = log.filter((line) => line.includes('Expected backend at'));
+
+  console.log(`CASE ${name}`);
+  console.log(`  exit status: ${status}`);
+  console.log(`  address given: ${tried}`);
+  for (const line of expected) console.log(`  log: ${line}`);
+  console.log('');
+
+  check(name, status === 1, `exit status ${status}, expected 1`);
+  check(name, expected.length === 1 && expected[0] === `[ERROR] Expected backend at: ${tried}`,
+        `the log should say "Expected backend at: ${tried}"`);
+}
+
 (async () => {
   for (const c of KIND_CASES) await runKindCase(c);
   await runPrecedenceCases();
+  await runUnreachableCase();
 })().then(() => {
   fs.rmSync(workDir, { recursive: true, force: true });
   if (failures.length) {

@@ -63,14 +63,15 @@ is missing, may not be read or has an empty first line gets one
 warning in the log, with the file and the reason in it and no secret;
 and that a `tools/list` the backend refuses comes back as an error
 that gives the HTTP status and no text of the response body. It then
-checks the
-precedence of the instructions at every level, against a backend that
-serves its own and against backends that serve none:
+checks the precedence of the instructions at every level, against a
+backend that serves its own and against backends that serve none:
 `--instructions-file`, `LISPLY_INSTRUCTIONS`,
 `LISPLY_INSTRUCTIONS_FILE`, the backend's own, the built-in default
 for the kind, the generic default; and that the backend is not asked
-for its instructions when the user set them. It prints one block per
-case, then `PASS`, or the failed checks with exit status 1:
+for its instructions when the user set them. Last, it runs the wrapper
+with no backend to reach, and checks that it exits with status 1 and
+that its log names the host and port it tried. It prints one block
+per case, then `PASS`, or the failed checks with exit status 1:
 
 ```bash
 node regression-tests/kind-detection.js
