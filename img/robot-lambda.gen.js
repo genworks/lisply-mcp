@@ -1,4 +1,4 @@
-// Emits the Cyborg Whisperer logo: the classic GDL box robot (the
+// Emits the Lisply-MCP logo: the classic GDL box robot (the
 // 2002 training example, palette from the demos render) wearing a
 // lambda on its chest.  Cabinet projection, three faces per box.
 //   node robot-lambda.gen.js > robot-lambda.svg   (then rasterize; see the commit)
@@ -37,7 +37,7 @@ const parts = [
   `<text x="${ox + 180 + k * 40}" y="${oy - 236 - k * 40}" text-anchor="middle" font-family="Georgia, 'DejaVu Serif', 'Times New Roman', serif" font-weight="bold" font-size="168" fill="#fff" fill-opacity="0.96">λ</text>`,
 ];
 process.stdout.write(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 640" width="480" height="640">
-<title>Cyborg Whisperer: a lambda-bearing robot</title>
+<title>Lisply-MCP: a lambda-bearing robot</title>
 ${parts.join('\n')}
 </svg>
 `);

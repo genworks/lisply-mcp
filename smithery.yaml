@@ -1,0 +1,107 @@
+# Smithery configuration for Genworks Lisply MCP
+# Connects to any running Lisply-compliant backend (e.g., genworks/gendl or genworks/readymacs)
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      backendHost:
+        type: string
+        title: Backend Host
+        description: Hostname or IP of the running Lisply HTTP backend
+        default: "127.0.0.1"
+      httpHostPort:
+        type: integer
+        title: Host HTTP Port
+        description: Backend HTTP port published on localhost for loopback connections
+        default: 9081
+      httpPort:
+        type: integer
+        title: Container HTTP Port
+        description: Backend HTTP port for non-local or container-network hosts
+        default: 9080
+      serverName:
+        type: string
+        title: Server Name
+        description: MCP server name used to prefix advertised tool names
+        default: "lisply-mcp"
+      endpointPrefix:
+        type: string
+        title: Endpoint Prefix
+        description: HTTP endpoint prefix exposed by the Lisply backend
+        default: "lisply"
+      evalTimeout:
+        type: integer
+        title: Evaluation Timeout (ms)
+        description: Timeout in milliseconds for Lisp evaluation requests
+        default: 30000
+      requestTimeoutMs:
+        type: integer
+        title: HTTP Request Timeout (ms)
+        description: Timeout in milliseconds for backend HTTP requests
+        default: 10000
+      adminSecret:
+        type: string
+        title: Admin Secret
+        description: Optional shared secret sent on backend HTTP requests
+      adminSecretHeader:
+        type: string
+        title: Admin Secret Header
+        description: HTTP header name used to send the admin secret
+        default: "X-Cyclops-Admin-Secret"
+      trustAsSandbox:
+        type: boolean
+        title: Trust As Sandbox
+        description: Advertise backend as a trusted sandbox in tool metadata
+        default: true
+      debug:
+        type: boolean
+        title: Debug Logging
+        description: Enable verbose wrapper logging
+        default: false
+      logFile:
+        type: string
+        title: Log File
+        description: Path to the wrapper log file
+        default: "/tmp/lisply-mcp-wrapper.log"
+  commandFunction: |-
+    (config) => {
+      const args = [
+        "scripts/mcp-wrapper.js",
+        "--backend-host", config.backendHost || "127.0.0.1",
+        "--http-host-port", String(config.httpHostPort ?? 9081),
+        "--http-port", String(config.httpPort ?? 9080),
+        "--server-name", config.serverName || "lisply-mcp",
+        "--endpoint-prefix", config.endpointPrefix || "lisply",
+        "--eval-timeout", String(config.evalTimeout ?? 30000),
+        "--request-timeout-ms", String(config.requestTimeoutMs ?? 10000),
+        "--log-file", config.logFile || "/tmp/lisply-mcp-wrapper.log"
+      ];
+      if (config.adminSecretHeader) {
+        args.push("--admin-secret-header", config.adminSecretHeader);
+      }
+      if (config.debug) {
+        args.push("--debug");
+      }
+      const env = {
+        LISPLY_TRUST_AS_SANDBOX: String(config.trustAsSandbox ?? true)
+      };
+      if (config.adminSecret) {
+        env.LISPLY_ADMIN_SECRET = config.adminSecret;
+      }
+      return {
+        command: "node",
+        args,
+        env
+      };
+    }
+exampleConfig:
+  backendHost: "127.0.0.1"
+  httpHostPort: 9081
+  httpPort: 9080
+  serverName: "gendl-ccl"
+  endpointPrefix: "lisply"
+  evalTimeout: 30000
+  requestTimeoutMs: 10000
+  trustAsSandbox: true
+  debug: false

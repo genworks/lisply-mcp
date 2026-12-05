@@ -1,6 +1,6 @@
 {
   "name": "lisply-mcp",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "MCP middleware connecting AI agents to Lisply-compliant Lisp backends over HTTP",
   "main": "mcp-wrapper.js",
   "scripts": {

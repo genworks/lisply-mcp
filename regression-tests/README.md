@@ -34,6 +34,51 @@ Emacs that serves the backend, run it as an async background process —
 a synchronous shell call blocks the Emacs event loop and deadlocks
 against its own HTTP server.
 
+## Without a Live Backend
+
+`mock-backend.js` is a small HTTP server, with no dependencies, that
+answers the endpoints the wrapper calls. It binds 127.0.0.1 only and
+can pose as a Gendl backend, an Emacs backend, or a generic one, can
+require an admin secret (`--secret`), and can serve its own
+instructions for MCP `initialize` (`--instructions <text>`; without
+it `/lisply/instructions` is a 404):
+
+```bash
+node regression-tests/mock-backend.js --kind gendl --port 19081 &
+node regression-tests/harness.js --backend-host 127.0.0.1 --http-host-port 19081
+```
+
+It is not a Lisp: `lisp-eval` knows `(+ ...)`, `(list ...)` and
+`(error ...)` only, which is what the harness sends.
+
+`kind-detection.js` needs nothing running. It starts the mock for each
+case, spawns the wrapper against it, and checks the detected backend
+kind, the `get_docs` id description, the log line that reports the
+kind probe (a warning when a probe is refused or times out, with no
+secret in it), and that an admin secret from `--admin-secret`,
+`LISPLY_ADMIN_SECRET`, `--admin-secret-file` or
+`LISPLY_ADMIN_SECRET_FILE` is on every request the wrapper makes, the
+startup check and the kind probe included. It then checks the
+precedence of the instructions at every level, against a backend that
+serves its own and against backends that serve none:
+`--instructions-file`, `LISPLY_INSTRUCTIONS`,
+`LISPLY_INSTRUCTIONS_FILE`, the backend's own, the built-in default
+for the kind, the generic default; and that the backend is not asked
+for its instructions when the user set them. It prints one block per
+case, then `PASS`, or the failed checks with exit status 1:
+
+```bash
+node regression-tests/kind-detection.js
+```
+
+`lisply-index-embed.js` likewise needs nothing running: it tests the
+indexer's embeddings companion ([CORPUS.md](../CORPUS.md), section 7)
+against a mock embedding server on a loopback port.
+
+```bash
+node regression-tests/lisply-index-embed.js
+```
+
 ## Golden Patterns
 
 - Ping: `pong`

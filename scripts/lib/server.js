@@ -28,6 +28,7 @@
  *   req.destroy() after timeout also emitted 'error').
  */
 
+const fs = require('fs');
 const http = require('http');
 const readline = require('readline');
 
@@ -38,9 +39,30 @@ const HARD_DEADLINE_MS = 60000;
 let backendAgent = createBackendAgent();
 
 /** Optional admin auth header injected on every backend request.
- *  Set once from config in startMcpWrapper; null means "no header". */
+ *  Set from config by configureAdminAuth; null means "no header". */
 let adminHeaderName = null;
 let adminSecret = null;
+/** Or a file whose first line is the secret, re-read when its mtime
+ *  changes (config ADMIN_SECRET_FILE); it wins over adminSecret. */
+let adminSecretFile = null;
+let adminSecretCache = { mtimeMs: null, value: null };
+
+/** The admin secret to send now, or null for none. */
+function currentAdminSecret() {
+  if (!adminSecretFile) return adminSecret;
+  try {
+    const st = fs.statSync(adminSecretFile);
+    if (st.mtimeMs !== adminSecretCache.mtimeMs) {
+      const first = fs.readFileSync(adminSecretFile, 'utf8').split(/\r?\n/)[0].trim();
+      adminSecretCache = { mtimeMs: st.mtimeMs, value: first || null };
+    }
+    return adminSecretCache.value;
+  } catch (e) {
+    // unreadable: send what we have, if anything; a backend that wants a
+    // secret refuses the request and the caller sees why
+    return adminSecret;
+  }
+}
 
 function createBackendAgent() {
   return new http.Agent({ keepAlive: true, maxSockets: 8 });
@@ -74,6 +96,149 @@ function getBackendConnectionInfo(config, logger) {
 }
 
 /**
+ * The admin auth header to send now, as a headers object ({} for none):
+ * the same secret every other backend request carries, whether it came
+ * from --admin-secret or from --admin-secret-file.  Needs
+ * configureAdminAuth to have run.
+ */
+function adminHeaders() {
+  const secretNow = currentAdminSecret();
+  return secretNow && adminHeaderName ? { [adminHeaderName]: secretNow } : {};
+}
+
+/**
+ * GET a backend path for the kind probe.  Always resolves: with
+ * { statusCode, body } when the backend answered, or with { failure }
+ * (a short phrase for the log) when it did not.
+ */
+function probeHttpGet(hostname, port, path, timeoutMs = 2000) {
+  return new Promise((resolve) => {
+    const req = http.request({
+      hostname,
+      port,
+      path,
+      method: 'GET',
+      headers: adminHeaders(),
+      timeout: timeoutMs
+    }, (res) => {
+      let body = '';
+      res.on('data', chunk => body += chunk);
+      res.on('end', () => resolve({ statusCode: res.statusCode, body }));
+    });
+    req.on('timeout', () => {
+      try { req.destroy(); } catch (e) { /* ignore */ }
+      resolve({ failure: `timeout after ${timeoutMs}ms` });
+    });
+    // Report the error code only: an error message is free text.
+    req.on('error', (error) => resolve({ failure: `request error ${error.code || 'unknown'}` }));
+    req.end();
+  });
+}
+
+/**
+ * How a kind probe that identified nothing went, for the log: the HTTP
+ * status or the failure, never a response body or a header value
+ * (either could hold a secret).
+ */
+function describeProbe(name, res, note) {
+  if (res.failure) return `${name}: ${res.failure}`;
+  if (res.statusCode !== 200) return `${name}: HTTP ${res.statusCode}`;
+  return `${name}: HTTP 200, ${note}`;
+}
+
+function detectKindFromPing(pingBody) {
+  if (!pingBody) return null;
+  const trimmed = String(pingBody).trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    const marker = String(parsed.backend || parsed.kind || parsed.type || '').toLowerCase();
+    if (/gendl|\bgdl\b/.test(marker) || parsed.capabilities?.gendl === true) return 'gendl';
+    if (/emacs|readymacs/.test(marker) || parsed.capabilities?.emacs === true) return 'emacs';
+  } catch (e) {
+    const lower = trimmed.toLowerCase();
+    if (/(?:gendl|\bgdl\b)/.test(lower)) return 'gendl';
+    if (/(?:emacs|readymacs)/.test(lower)) return 'emacs';
+  }
+  return null;
+}
+
+async function probeBackendKind(config, logger, pingBody = '') {
+  const fromPing = detectKindFromPing(pingBody);
+  if (fromPing) {
+    config.BACKEND_KIND = fromPing;
+    logger.info(`Detected backend kind from ping: ${fromPing}`);
+    return fromPing;
+  }
+
+  const { hostname, port } = getBackendConnectionInfo(config, logger);
+
+  // What each probe that identified nothing reported, and whether one
+  // of them failed (as opposed to answering without a known marker).
+  const outcomes = [];
+  let probeFailed = false;
+
+  const toolsRes = await probeHttpGet(hostname, port, `${config.BASE_PATH}/tools/list`);
+  let tools = null;
+  if (toolsRes.statusCode === 200 && toolsRes.body) {
+    try {
+      const toolsJson = JSON.parse(toolsRes.body);
+      if (Array.isArray(toolsJson.tools)) tools = toolsJson.tools;
+    } catch (e) { /* not JSON: reported below, then try docs/list */ }
+  }
+  if (tools) {
+    if (tools.some(t => t && ['describe_object', 'gendl_messages', 'gendl_check'].includes(t.name))) {
+      config.BACKEND_KIND = 'gendl';
+      logger.info('Detected backend kind from tools/list: gendl');
+      return 'gendl';
+    }
+    if (tools.some(t => t && t.name === 'lisply_search')) {
+      config.BACKEND_KIND = 'emacs';
+      logger.info('Detected backend kind from tools/list: emacs');
+      return 'emacs';
+    }
+    outcomes.push(describeProbe('tools/list', toolsRes, 'no Gendl or Emacs tool'));
+  } else {
+    probeFailed = true;
+    outcomes.push(describeProbe('tools/list', toolsRes, 'no tool list in the body'));
+  }
+
+  const docsRes = await probeHttpGet(hostname, port, `${config.BASE_PATH}/docs/list`);
+  if (docsRes.statusCode === 200 && docsRes.body) {
+    const body = docsRes.body;
+    if (body.includes('topic:cad-exchange') || body.includes('claude-gendl-md')) {
+      config.BACKEND_KIND = 'gendl';
+      logger.info('Detected backend kind from docs/list: gendl');
+      return 'gendl';
+    }
+    // No Emacs rule here: the document ids an Emacs backend lists (a
+    // "primer" among them) are not peculiar to Emacs.  An Emacs backend
+    // is recognized by its lisply_search tool, above.
+    outcomes.push(describeProbe('docs/list', docsRes, 'no Gendl document'));
+  } else if (docsRes.statusCode === 404) {
+    // docs/list is optional; a backend without one has not failed.
+    outcomes.push(describeProbe('docs/list', docsRes));
+  } else {
+    probeFailed = true;
+    outcomes.push(describeProbe('docs/list', docsRes, 'empty body'));
+  }
+
+  config.BACKEND_KIND = 'generic';
+  if (probeFailed) {
+    const refused = [toolsRes, docsRes].some(r => r.statusCode === 401 || r.statusCode === 403);
+    const hint = !refused ? ''
+      : (currentAdminSecret()
+          ? ' The backend refused the admin secret it was sent; check LISPLY_ADMIN_SECRET or LISPLY_ADMIN_SECRET_FILE, and LISPLY_ADMIN_SECRET_HEADER.'
+          : ' The backend may require an admin secret (LISPLY_ADMIN_SECRET or LISPLY_ADMIN_SECRET_FILE).');
+    logger.warn(`Backend kind defaulted to generic: could not identify the backend (${outcomes.join('; ')}). ` +
+                `A Gendl or Emacs backend gets the generic instructions in this state.${hint}`);
+  } else {
+    logger.info(`Backend kind defaulted to generic (${outcomes.join('; ')})`);
+  }
+  return 'generic';
+}
+
+/**
  * Check if backend service is available via HTTP ping
  */
 function checkBackendAvailability(config, logger) {
@@ -87,6 +252,8 @@ function checkBackendAvailability(config, logger) {
       port,
       path: config.PING_ENDPOINT,
       method: 'GET',
+      // the admin header too: a backend that requires it answers 403 without
+      headers: adminHeaders(),
       timeout: 5000
     };
 
@@ -96,7 +263,12 @@ function checkBackendAvailability(config, logger) {
       res.on('end', () => {
         if (res.statusCode === 200 && body.length > 0) {
           logger.info(`Backend available. Response: ${body.trim()}`);
-          resolve(true);
+          probeBackendKind(config, logger, body)
+            .catch((error) => {
+              config.BACKEND_KIND = config.BACKEND_KIND || 'generic';
+              logger.warn(`Backend kind probe failed (${error.code || error.name || 'error'}); using ${config.BACKEND_KIND}`);
+            })
+            .finally(() => resolve(true));
         } else {
           logger.warn(`Backend ping failed. Status: ${res.statusCode}`);
           resolve(false);
@@ -150,9 +322,10 @@ function makeHttpRequest(options, body, callback, logPrefix, logger) {
   // Inject the admin auth header (e.g. for a gated Cyclops) on every
   // backend request, including redirect hand-offs, without each handler
   // needing to know about it.
-  if (adminSecret) {
+  const secretNow = currentAdminSecret();
+  if (secretNow) {
     options = { ...options,
-                headers: { ...(options.headers || {}), [adminHeaderName]: adminSecret } };
+                headers: { ...(options.headers || {}), [adminHeaderName]: secretNow } };
   }
   const req = http.request({ ...options, agent: backendAgent, timeout: timeoutMs }, (res) => {
     let data = '';
@@ -217,16 +390,31 @@ function makeHttpRequest(options, body, callback, logPrefix, logger) {
 }
 
 /**
+ * Set the admin auth header every backend request carries.  Called
+ * before the startup availability check: a backend that requires the
+ * secret answers that check 403 without it, and the wrapper would exit.
+ * Idempotent.
+ */
+let adminAuthLogged = false;
+function configureAdminAuth(config, logger) {
+  if (config.ADMIN_SECRET || config.ADMIN_SECRET_FILE) {
+    adminHeaderName = config.ADMIN_SECRET_HEADER;
+    adminSecret = config.ADMIN_SECRET || null;
+    adminSecretFile = config.ADMIN_SECRET_FILE || null;
+    if (!adminAuthLogged) {
+      adminAuthLogged = true;
+      logger.info(`Admin auth header enabled: ${adminHeaderName} (value hidden${adminSecretFile ? ', from ' + adminSecretFile : ''})`);
+    }
+  }
+}
+
+/**
  * Start MCP wrapper - stdio JSON-RPC server
  */
 function startMcpWrapper(config, logger, handlers) {
   logger.info('Starting MCP stdio server');
 
-  if (config.ADMIN_SECRET) {
-    adminHeaderName = config.ADMIN_SECRET_HEADER;
-    adminSecret = config.ADMIN_SECRET;
-    logger.info(`Admin auth header enabled: ${adminHeaderName} (value hidden)`);
-  }
+  configureAdminAuth(config, logger);
 
   process.stdin.setEncoding('utf8');
 
@@ -289,8 +477,10 @@ function startMcpWrapper(config, logger, handlers) {
 }
 
 module.exports = {
+  configureAdminAuth,
   getBackendConnectionInfo,
   checkBackendAvailability,
+  probeBackendKind,
   makeHttpRequest,
   resetBackendAgent,
   startMcpWrapper

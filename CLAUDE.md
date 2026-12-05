@@ -5,20 +5,16 @@ working in this repo.
 
 ## What this repo is
 
-The Genworks-maintained fork of [Cyborg
-Whisperer](https://github.com/gornskew/cyborg-whisperer) (remote
-`upstream` in a working clone): a Node.js MCP middleware that
+A Node.js MCP middleware that
 presents MCP tools (`lisp_eval`, `http_request`, `ping_lisp`, and
 `lisply_search` where the backend carries a document corpus -- called
 `skewed_search` until 2026-09-09; the alias was dropped 2026-09-10) to
 any MCP client and relays them over HTTP to a Lisply-compliant backend.
 
-This fork keeps the project's original name, `lisply-mcp`, which is
-also the wrapper's default server name — here the repository name and
-the runtime defaults agree.  Upstream changes are merged when chosen;
-deliberate divergence is limited to naming, attribution, and
-documentation voice.  Code fixes that apply upstream belong upstream
-first.
+The repository's name, `lisply-mcp`, is also the wrapper's default
+server name.  The project was for a time the downstream of Cyborg
+Whisperer, which is retired (`UPSTREAM.md`); this repository is its
+one home, and a fix is made here.
 
 ## Layout
 
@@ -34,6 +30,12 @@ first.
   project; the format lives here, with the protocol that promises
   the tool.
 - `regression-tests/harness.js` — stdio JSON-RPC regression harness
+- `regression-tests/lisply-index-embed.js` — the indexer's embeddings
+  companion (CORPUS.md section 7) against a mock embedding server; run
+  it after touching `lisply-index.js`.  Companions are built only for
+  `:public` corpora: search results reach cloud AI clients.  It covers
+  `--embed-dir` (the unattended step a deployment runs when it starts:
+  the row ceiling, the busy check, a down server) with mock servers.
 - `attic/` — the retired container-management subsystem, history only
 
 ## Working on it
@@ -68,9 +70,6 @@ a versioned behavior decision, never part of a naming or doc sweep:
 - default log file: `/tmp/lisply-mcp-wrapper.log`
 - the `LISPLY_*` environment-variable prefix
 - the `lisply` endpoint prefix and endpoint names
-
-These same defaults are contracts upstream as well; a merge from
-upstream must never change them.
 
 ## Trust model
 

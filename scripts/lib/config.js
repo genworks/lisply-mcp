@@ -59,15 +59,43 @@ function parseInt10(value, defaultValue, min = null, max = null) {
 }
 
 /**
- * Get git branch (for version info)
+ * Read package version from package.json (root first, then scripts/)
+ */
+function getPackageVersion() {
+  const candidates = [
+    path.join(__dirname, '..', '..', 'package.json'),
+    path.join(__dirname, '..', 'package.json')
+  ];
+  for (const pkgPath of candidates) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+      if (parsed && typeof parsed.version === 'string' && parsed.version.trim()) {
+        return parsed.version.trim();
+      }
+    } catch (e) {
+      // Try next candidate
+    }
+  }
+  return '2.0.0';
+}
+
+/**
+ * Get git branch when running inside a git checkout, or null otherwise
  */
 function getGitBranch() {
   try {
     const projectRoot = path.join(__dirname, '..', '..');
-    return execSync(`cd "${projectRoot}" && git rev-parse --abbrev-ref HEAD`, 
-                    { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+    if (!fs.existsSync(path.join(projectRoot, '.git'))) {
+      return null;
+    }
+    const branch = execSync('git rev-parse --abbrev-ref HEAD', {
+      cwd: projectRoot,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe']
+    }).trim();
+    return branch && branch !== 'HEAD' ? branch : null;
   } catch (e) {
-    return 'unknown';
+    return null;
   }
 }
 
@@ -156,8 +184,19 @@ function loadConfig(program) {
   const ADMIN_SECRET = options.adminSecret || getEnvVar('ADMIN_SECRET', '');
   const ADMIN_SECRET_HEADER = options.adminSecretHeader
         || getEnvVar('ADMIN_SECRET_HEADER', 'X-Cyclops-Admin-Secret');
+  // Or a file holding the secret (its first line), read again whenever
+  // it changes, so the secret stays out of argv and rotates without a
+  // restart -- e.g. a Gendl backend's X-Lisply-Secret.
+  const ADMIN_SECRET_FILE = options.adminSecretFile || getEnvVar('ADMIN_SECRET_FILE', '');
 
-  const VERSION = `2.0.0-${getGitBranch()}`;
+  // Optional MCP initialize instructions overrides (LISPLY_-prefixed env only; CLI flag wins)
+  const INSTRUCTIONS = getEnvVar('INSTRUCTIONS', '', ['LISPLY_']);
+  const INSTRUCTIONS_FILE = options.instructionsFile || getEnvVar('INSTRUCTIONS_FILE', '', ['LISPLY_']);
+  const INSTRUCTIONS_FILE_FROM_CLI = Boolean(options.instructionsFile);
+
+  const baseVersion = getPackageVersion();
+  const gitBranch = getGitBranch();
+  const VERSION = gitBranch ? `${baseVersion}-${gitBranch}` : baseVersion;
   
   return {
     BACKEND_HOST,
@@ -177,6 +216,11 @@ function loadConfig(program) {
     DEBUG_MODE,
     ADMIN_SECRET,
     ADMIN_SECRET_HEADER,
+    ADMIN_SECRET_FILE,
+    INSTRUCTIONS,
+    INSTRUCTIONS_FILE,
+    INSTRUCTIONS_FILE_FROM_CLI,
+    BACKEND_KIND: null,
     TRUST_AS_SANDBOX,
     SANDBOX_NOTE,
     VERSION,
@@ -188,6 +232,7 @@ module.exports = {
   getEnvVar,
   parseBool,
   parseInt10,
+  getPackageVersion,
   getGitBranch,
   createPrefixedToolName,
   extractOriginalToolName,

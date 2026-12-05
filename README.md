@@ -237,6 +237,12 @@ for Emacs lisp also exists, within the
 project (the Emacs distribution that runs a Basalt deployment's
 console).
 
+Gendl's NURBS geometry and exact B-rep solids can be computed by
+NVIDIA's open-source SMLib (usd-brep), which NVIDIA publishes under
+the Apache License 2.0; it is credited here as a component of that
+backend, and the credit implies no endorsement of this project by
+NVIDIA.
+
 
 
 ## System Overview
@@ -325,6 +331,16 @@ were to go "haywire." Therefore, best practices are:
 - Consider taking steps to [limit RAM and CPU
   usage](https://docs.docker.com/engine/containers/resource_constraints/)
   of the container.
+
+- Have the backend require a secret, and give the wrapper the same
+  one. A Gendl backend requires the `X-Lisply-Secret` header once a
+  secret is configured (see "Securing the Endpoints" in the README of
+  Gendl's `gwl/lisply-backend`), and `--admin-secret-file <path>
+  --admin-secret-header X-Lisply-Secret` sends it on every request,
+  the startup availability check included, without the secret ever
+  appearing on a command line. A backend whose port anyone else can
+  reach should never run without one, and no public proxy should route
+  `/lisply` to it.
   
 
 ### Code Modules/Files
@@ -394,6 +410,14 @@ Options:
   --server-name <name>                 MCP server name for tool prefixing (default: lisply-mcp)
   --eval-timeout <ms>                  Timeout for Lisp evaluation in milliseconds (default: 30000)
   --request-timeout-ms <ms>            Timeout for backend HTTP requests in milliseconds (default: 10000)
+  --admin-secret <secret>              Secret sent as a header on every backend request
+  --admin-secret-header <name>         That header's name (default: X-Cyclops-Admin-Secret;
+                                       a Gendl backend wants X-Lisply-Secret)
+  --admin-secret-file <path>           Read the secret from this file's first line instead (kept
+                                       out of argv; read again whenever the file changes)
+  --instructions-file <path>           Text file with the MCP initialize instructions; takes precedence
+                                       over LISPLY_INSTRUCTIONS, LISPLY_INSTRUCTIONS_FILE and the
+                                       backend's own (see "Initialize Instructions" below)
   -h, --help                           Display help for command
 ```
 
@@ -425,6 +449,51 @@ service process):
 | `SERVER_NAME` or `LISPLY_SERVER_NAME` | MCP server name for tool prefixing | lisply-mcp |
 | `TRUST_AS_SANDBOX` or `LISPLY_TRUST_AS_SANDBOX` | Advertise backend as an explicitly trusted sandbox in tool metadata | true |
 | `SANDBOX_NOTE` or `LISPLY_SANDBOX_NOTE` | Override the sandbox-note text shown in tool metadata | (built-in note) |
+| `ADMIN_SECRET` or `LISPLY_ADMIN_SECRET` | Secret sent as a header on every backend request | (none) |
+| `ADMIN_SECRET_HEADER` or `LISPLY_ADMIN_SECRET_HEADER` | That header's name | X-Cyclops-Admin-Secret |
+| `ADMIN_SECRET_FILE` or `LISPLY_ADMIN_SECRET_FILE` | File whose first line is the secret (re-read when it changes) | (none) |
+| `LISPLY_INSTRUCTIONS` (prefixed form only) | Text of the MCP initialize instructions | (the backend's own, else by backend kind) |
+| `LISPLY_INSTRUCTIONS_FILE` (prefixed form only) | Path to a text file with the MCP initialize instructions | (none) |
+
+### Initialize Instructions
+
+The wrapper returns an `instructions` string in its MCP `initialize`
+response, which MCP clients typically add to the agent's system
+prompt. The text comes from the first of these that is set and yields
+non-empty text:
+
+1. `--instructions-file <path>`: a text file named on the command line.
+2. `LISPLY_INSTRUCTIONS`: the instructions text itself.
+3. `LISPLY_INSTRUCTIONS_FILE`: the path of a text file. It is not read
+   when `--instructions-file` is given.
+4. The backend's own instructions: the text it serves at
+   `/lisply/instructions` (see [BACKEND-REQS.md](BACKEND-REQS.md)).
+5. A built-in default for the detected backend kind: Gendl or Emacs.
+6. The generic built-in default.
+
+What you set yourself always comes first: when any of 1 to 3 yields
+text, the backend is not asked for its instructions at all. Otherwise
+the wrapper asks it once per `initialize`, waits at most 3 seconds,
+and keeps the first 4000 characters; a backend that has no such
+endpoint, refuses the request or is still starting gets the built-in
+default instead. The log line `Initialization complete (instructions
+from ...)` names the source that was used.
+
+The two variables are read with the `LISPLY_` prefix only; a bare
+`INSTRUCTIONS` or `INSTRUCTIONS_FILE` is ignored. A file that is empty
+or cannot be read (the log carries a warning) is skipped.
+
+The backend kind is detected at startup, chiefly from the tools the
+backend lists: `describe_object`, `gendl_messages` or `gendl_check`
+for Gendl, `lisply_search` for Emacs. The kind chooses the built-in
+default (5) and the document ids that `get_docs` suggests. When the
+backend does not answer that probe, for example because it requires an
+admin secret the wrapper was not given, the wrapper falls back to the
+generic kind and logs a warning that names the failed probe and its
+HTTP status. An admin secret given by `--admin-secret`,
+`LISPLY_ADMIN_SECRET` or `--admin-secret-file` is sent with the
+probe, with the request for the backend's instructions and with the
+startup availability check, as with every other request.
 
 ## Container Lifecycle: Docker Compose, Not This Wrapper
 

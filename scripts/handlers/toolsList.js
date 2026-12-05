@@ -95,13 +95,21 @@ function handleToolsList(request, config, logger) {
       }
       
       if (!toolsData.tools.some(t => t.name === 'get_docs')) {
+        const gendlTools = new Set(['describe_object', 'gendl_messages', 'gendl_check']);
+        const isGendlBackend = config.BACKEND_KIND === 'gendl' ||
+          toolsData.tools.some(t => gendlTools.has(t.name));
+        const idDescription = isGendlBackend
+          ? "Document ID from get_docs_list(), or dynamic lookup 'ref:<pkg>:<symbol>' (e.g. 'ref:geom-base:write-usd'), 'pkg:<pkg>', 'topic:cad-exchange', 'topic:mesh-stl-manifold', 'topic:batten-nurbs', 'topic:make-gdl-app', 'claude-gendl-md', 'glime-md', or 'primer'."
+          : (config.BACKEND_KIND === 'emacs'
+              ? "Document ID from get_docs_list() (e.g. 'primer')."
+              : "Document ID from get_docs_list().");
         toolsData.tools.push({
           name: 'get_docs',
           description: 'Get documentation content from the backend server',
           inputSchema: {
             type: 'object',
             properties: {
-              id: { type: 'string', description: "Document ID to retrieve (e.g., 'claude-md', 'readme', 'yadd')" }
+              id: { type: 'string', description: idDescription }
             },
             required: ['id']
           }

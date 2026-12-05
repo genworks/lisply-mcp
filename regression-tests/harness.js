@@ -82,10 +82,31 @@ function rpc(method, params, timeoutMs = 30000) {
   out.evalError = await call(pick('lisp_eval'), { code: '(error "deliberate-harness-error")' });
   out.httpRequest = await call(pick('http_request'), { path: '/lisply/ping-lisp', method: 'GET' });
 
+  const instructions = out.initialize && out.initialize.result && out.initialize.result.instructions;
+  if (typeof instructions !== 'string' || instructions.trim().length === 0) {
+    throw new Error('initialize result missing non-empty instructions string');
+  }
+
+  const getDocsListTool = tools.find((t) => t.name === pick('get_docs_list'));
+  if (!getDocsListTool) {
+    throw new Error('tools/list missing get_docs_list');
+  }
+  const getDocsTool = tools.find((t) => t.name === pick('get_docs'));
+  const getDocsIdDesc = getDocsTool && getDocsTool.inputSchema && getDocsTool.inputSchema.properties &&
+    getDocsTool.inputSchema.properties.id && getDocsTool.inputSchema.properties.id.description;
+  if (!getDocsTool || typeof getDocsIdDesc !== 'string' || getDocsIdDesc.trim().length === 0) {
+    throw new Error('get_docs tool missing non-empty id description: ' + getDocsIdDesc);
+  }
+  if (getDocsIdDesc.includes('yadd')) {
+    throw new Error('get_docs id description still contains stale yadd hint: ' + getDocsIdDesc);
+  }
+
   const lispEvalTool = tools.find((t) => t.name === pick('lisp_eval'));
   out.summary = {
     tools: names.slice().sort(),
-    lisp_eval_params: Object.keys((lispEvalTool.inputSchema || {}).properties || {}).sort()
+    lisp_eval_params: Object.keys((lispEvalTool.inputSchema || {}).properties || {}).sort(),
+    has_instructions: true,
+    get_docs_id_description: getDocsIdDesc
   };
 
   console.log(JSON.stringify(out, null, 2));
