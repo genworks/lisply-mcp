@@ -13,13 +13,22 @@
  *
  * Handler for MCP initialize request
  *
- * The result carries the backend's own `instructions` when it serves
- * them at ${BASE_PATH}/instructions (plain text or markdown).  MCP
- * clients put a server's instructions in the agent's system prompt, so
- * this is the one piece of backend guidance an agent sees before it
- * calls any tool.  A backend without the endpoint, or one that does not
- * answer within a few seconds (still booting), initializes exactly as
- * before, with no instructions.
+ * The result carries `instructions`.  MCP clients put a server's
+ * instructions in the agent's system prompt, so this is the one piece
+ * of guidance an agent sees before it calls any tool.  The text is the
+ * first of these that yields any:
+ *
+ *   1. --instructions-file          (a file named on the command line)
+ *   2. LISPLY_INSTRUCTIONS          (the text itself)
+ *   3. LISPLY_INSTRUCTIONS_FILE     (not read when 1 is given)
+ *   4. the backend's own, served at ${BASE_PATH}/instructions (plain
+ *      text or markdown)
+ *   5. the built-in default for the detected backend kind
+ *   6. the generic built-in default
+ *
+ * The backend is asked only when the user set none of 1-3.  A backend
+ * without the endpoint, or one that does not answer within a few
+ * seconds (still booting), gets the built-in default.
  */
 
 const fs = require('fs');
@@ -89,32 +98,45 @@ function readInstructionsFile(filePath, logger) {
 }
 
 /**
- * The instructions for the initialize result: what the user set
- * (--instructions-file, LISPLY_INSTRUCTIONS, LISPLY_INSTRUCTIONS_FILE,
- * in that order), else what the backend serves (BACKEND_INSTRUCTIONS,
- * possibly null), else the built-in default for the backend kind.
+ * The instructions the user set, as { text, source }, or null:
+ * --instructions-file, then LISPLY_INSTRUCTIONS, then
+ * LISPLY_INSTRUCTIONS_FILE.
  */
-function resolveInstructions(config, logger, backendInstructions) {
+function configuredInstructions(config, logger) {
   if (config.INSTRUCTIONS_FILE_FROM_CLI) {
     const cliContent = readInstructionsFile(config.INSTRUCTIONS_FILE, logger);
-    if (cliContent) return cliContent;
+    if (cliContent) return { text: cliContent, source: '--instructions-file' };
   }
   if (config.INSTRUCTIONS && String(config.INSTRUCTIONS).trim().length > 0) {
-    return String(config.INSTRUCTIONS).trim();
+    return { text: String(config.INSTRUCTIONS).trim(), source: 'LISPLY_INSTRUCTIONS' };
   }
   if (!config.INSTRUCTIONS_FILE_FROM_CLI) {
     const envFileContent = readInstructionsFile(config.INSTRUCTIONS_FILE, logger);
-    if (envFileContent) return envFileContent;
+    if (envFileContent) return { text: envFileContent, source: 'LISPLY_INSTRUCTIONS_FILE' };
   }
-  if (backendInstructions) return backendInstructions;
+  return null;
+}
+
+/** The built-in instructions for the detected backend kind, as { text, source }. */
+function defaultInstructions(config) {
   const kind = (config.BACKEND_KIND || 'generic').toLowerCase();
   if (kind === 'gendl') {
-    return GENDL_DEFAULT_INSTRUCTIONS;
+    return { text: GENDL_DEFAULT_INSTRUCTIONS, source: 'the built-in Gendl default' };
   }
   if (kind === 'emacs') {
-    return EMACS_DEFAULT_INSTRUCTIONS;
+    return { text: EMACS_DEFAULT_INSTRUCTIONS, source: 'the built-in Emacs default' };
   }
-  return GENERIC_DEFAULT_INSTRUCTIONS;
+  return { text: GENERIC_DEFAULT_INSTRUCTIONS, source: 'the built-in generic default' };
+}
+
+/**
+ * The instructions text by the precedence at the top of this file,
+ * given what the backend served (BACKEND_INSTRUCTIONS, possibly null).
+ */
+function resolveInstructions(config, logger, backendInstructions) {
+  const configured = configuredInstructions(config, logger);
+  if (configured) return configured.text;
+  return backendInstructions || defaultInstructions(config).text;
 }
 
 /**
@@ -123,7 +145,7 @@ function resolveInstructions(config, logger, backendInstructions) {
 function handleInitialize(request, config, logger) {
   logger.info('Handling initialize request');
 
-  fetchInstructions(config, logger, (backendInstructions) => {
+  const respond = (instructions) => {
     const result = {
       protocolVersion: request.params?.protocolVersion || '0.1.0',
       capabilities: {
@@ -136,11 +158,24 @@ function handleInitialize(request, config, logger) {
         name: config.SERVER_NAME,
         version: config.VERSION
       },
-      instructions: resolveInstructions(config, logger, backendInstructions)
+      instructions: instructions.text
     };
 
     sendResponse({ jsonrpc: '2.0', id: request.id, result }, logger);
-    logger.info(`Initialization complete${backendInstructions ? ' (backend instructions received)' : ''}`);
+    logger.info(`Initialization complete (instructions from ${instructions.source})`);
+  };
+
+  // What the user set comes first, and then the backend is not asked.
+  const configured = configuredInstructions(config, logger);
+  if (configured) {
+    respond(configured);
+    return;
+  }
+
+  fetchInstructions(config, logger, (backendInstructions) => {
+    respond(backendInstructions
+      ? { text: backendInstructions, source: 'the backend' }
+      : defaultInstructions(config));
   });
 }
 
