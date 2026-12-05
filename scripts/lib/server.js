@@ -39,7 +39,7 @@ const HARD_DEADLINE_MS = 60000;
 let backendAgent = createBackendAgent();
 
 /** Optional admin auth header injected on every backend request.
- *  Set once from config in startMcpWrapper; null means "no header". */
+ *  Set from config by configureAdminAuth; null means "no header". */
 let adminHeaderName = null;
 let adminSecret = null;
 /** Or a file whose first line is the secret, re-read when its mtime
@@ -95,10 +95,15 @@ function getBackendConnectionInfo(config, logger) {
   return { hostname, port };
 }
 
-function buildAdminHeaders(config) {
-  if (!config || !config.ADMIN_SECRET) return {};
-  const headerName = config.ADMIN_SECRET_HEADER || 'X-Cyclops-Admin-Secret';
-  return { [headerName]: config.ADMIN_SECRET };
+/**
+ * The admin auth header to send now, as a headers object ({} for none):
+ * the same secret every other backend request carries, whether it came
+ * from --admin-secret or from --admin-secret-file.  Needs
+ * configureAdminAuth to have run.
+ */
+function adminHeaders() {
+  const secretNow = currentAdminSecret();
+  return secretNow && adminHeaderName ? { [adminHeaderName]: secretNow } : {};
 }
 
 /**
@@ -106,14 +111,14 @@ function buildAdminHeaders(config) {
  * { statusCode, body } when the backend answered, or with { failure }
  * (a short phrase for the log) when it did not.
  */
-function probeHttpGet(hostname, port, path, config, timeoutMs = 2000) {
+function probeHttpGet(hostname, port, path, timeoutMs = 2000) {
   return new Promise((resolve) => {
     const req = http.request({
       hostname,
       port,
       path,
       method: 'GET',
-      headers: buildAdminHeaders(config),
+      headers: adminHeaders(),
       timeout: timeoutMs
     }, (res) => {
       let body = '';
@@ -173,7 +178,7 @@ async function probeBackendKind(config, logger, pingBody = '') {
   const outcomes = [];
   let probeFailed = false;
 
-  const toolsRes = await probeHttpGet(hostname, port, `${config.BASE_PATH}/tools/list`, config);
+  const toolsRes = await probeHttpGet(hostname, port, `${config.BASE_PATH}/tools/list`);
   let tools = null;
   if (toolsRes.statusCode === 200 && toolsRes.body) {
     try {
@@ -198,7 +203,7 @@ async function probeBackendKind(config, logger, pingBody = '') {
     outcomes.push(describeProbe('tools/list', toolsRes, 'no tool list in the body'));
   }
 
-  const docsRes = await probeHttpGet(hostname, port, `${config.BASE_PATH}/docs/list`, config);
+  const docsRes = await probeHttpGet(hostname, port, `${config.BASE_PATH}/docs/list`);
   if (docsRes.statusCode === 200 && docsRes.body) {
     const body = docsRes.body;
     if (body.includes('topic:cad-exchange') || body.includes('claude-gendl-md')) {
@@ -222,9 +227,9 @@ async function probeBackendKind(config, logger, pingBody = '') {
   if (probeFailed) {
     const refused = [toolsRes, docsRes].some(r => r.statusCode === 401 || r.statusCode === 403);
     const hint = !refused ? ''
-      : (config.ADMIN_SECRET
-          ? ' The backend refused the admin secret it was sent; check LISPLY_ADMIN_SECRET and LISPLY_ADMIN_SECRET_HEADER.'
-          : ' The backend may require an admin secret (LISPLY_ADMIN_SECRET).');
+      : (currentAdminSecret()
+          ? ' The backend refused the admin secret it was sent; check LISPLY_ADMIN_SECRET or LISPLY_ADMIN_SECRET_FILE, and LISPLY_ADMIN_SECRET_HEADER.'
+          : ' The backend may require an admin secret (LISPLY_ADMIN_SECRET or LISPLY_ADMIN_SECRET_FILE).');
     logger.warn(`Backend kind defaulted to generic: could not identify the backend (${outcomes.join('; ')}). ` +
                 `A Gendl or Emacs backend gets the generic instructions in this state.${hint}`);
   } else {
@@ -247,14 +252,10 @@ function checkBackendAvailability(config, logger) {
       port,
       path: config.PING_ENDPOINT,
       method: 'GET',
-      headers: buildAdminHeaders(config),
+      // the admin header too: a backend that requires it answers 403 without
+      headers: adminHeaders(),
       timeout: 5000
     };
-    // the admin header too: a backend that requires it answers 403 without
-    const secretNow = currentAdminSecret();
-    if (secretNow && adminHeaderName) {
-      options.headers = { [adminHeaderName]: secretNow };
-    }
 
     const req = http.request(options, (res) => {
       let body = '';
