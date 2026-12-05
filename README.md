@@ -416,8 +416,8 @@ Options:
   --admin-secret-file <path>           Read the secret from this file's first line instead (kept
                                        out of argv; read again whenever the file changes)
   --instructions-file <path>           Text file with the MCP initialize instructions; takes precedence
-                                       over LISPLY_INSTRUCTIONS and LISPLY_INSTRUCTIONS_FILE (see
-                                       "Initialize Instructions" below)
+                                       over LISPLY_INSTRUCTIONS, LISPLY_INSTRUCTIONS_FILE and the
+                                       backend's own (see "Initialize Instructions" below)
   -h, --help                           Display help for command
 ```
 
@@ -452,7 +452,7 @@ service process):
 | `ADMIN_SECRET` or `LISPLY_ADMIN_SECRET` | Secret sent as a header on every backend request | (none) |
 | `ADMIN_SECRET_HEADER` or `LISPLY_ADMIN_SECRET_HEADER` | That header's name | X-Cyclops-Admin-Secret |
 | `ADMIN_SECRET_FILE` or `LISPLY_ADMIN_SECRET_FILE` | File whose first line is the secret (re-read when it changes) | (none) |
-| `LISPLY_INSTRUCTIONS` (prefixed form only) | Text of the MCP initialize instructions | (by backend kind) |
+| `LISPLY_INSTRUCTIONS` (prefixed form only) | Text of the MCP initialize instructions | (the backend's own, else by backend kind) |
 | `LISPLY_INSTRUCTIONS_FILE` (prefixed form only) | Path to a text file with the MCP initialize instructions | (none) |
 
 ### Initialize Instructions
@@ -466,7 +466,18 @@ non-empty text:
 2. `LISPLY_INSTRUCTIONS`: the instructions text itself.
 3. `LISPLY_INSTRUCTIONS_FILE`: the path of a text file. It is not read
    when `--instructions-file` is given.
-4. A built-in default chosen by backend kind: Gendl, Emacs, or generic.
+4. The backend's own instructions: the text it serves at
+   `/lisply/instructions` (see [BACKEND-REQS.md](BACKEND-REQS.md)).
+5. A built-in default for the detected backend kind: Gendl or Emacs.
+6. The generic built-in default.
+
+What you set yourself always comes first: when any of 1 to 3 yields
+text, the backend is not asked for its instructions at all. Otherwise
+the wrapper asks it once per `initialize`, waits at most 3 seconds,
+and keeps the first 4000 characters; a backend that has no such
+endpoint, refuses the request or is still starting gets the built-in
+default instead. The log line `Initialization complete (instructions
+from ...)` names the source that was used.
 
 The two variables are read with the `LISPLY_` prefix only; a bare
 `INSTRUCTIONS` or `INSTRUCTIONS_FILE` is ignored. A file that is empty
@@ -474,10 +485,15 @@ or cannot be read (the log carries a warning) is skipped.
 
 The backend kind is detected at startup, chiefly from the tools the
 backend lists: `describe_object`, `gendl_messages` or `gendl_check`
-for Gendl, `lisply_search` for Emacs. When the backend does not answer
-that probe, for example because it requires an admin secret the wrapper
-was not given, the wrapper uses the generic instructions and logs a
-warning that names the failed probe and its HTTP status.
+for Gendl, `lisply_search` for Emacs. The kind chooses the built-in
+default (5) and the document ids that `get_docs` suggests. When the
+backend does not answer that probe, for example because it requires an
+admin secret the wrapper was not given, the wrapper falls back to the
+generic kind and logs a warning that names the failed probe and its
+HTTP status. An admin secret given by `--admin-secret`,
+`LISPLY_ADMIN_SECRET` or `--admin-secret-file` is sent with the
+probe, with the request for the backend's instructions and with the
+startup availability check, as with every other request.
 
 ## Container Lifecycle: Docker Compose, Not This Wrapper
 

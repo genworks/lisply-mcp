@@ -60,7 +60,7 @@ program
     .option('--admin-secret <secret>', 'Secret sent as an admin auth header on every backend request (e.g. a gated Cyclops); overridable via LISPLY_ADMIN_SECRET / ADMIN_SECRET env')
     .option('--admin-secret-header <name>', 'Header name for --admin-secret (default: X-Cyclops-Admin-Secret)')
     .option('--admin-secret-file <path>', 'Read the admin secret from the first line of this file instead (re-read when it changes; keeps it out of argv); overridable via LISPLY_ADMIN_SECRET_FILE / ADMIN_SECRET_FILE env')
-    .option('--instructions-file <path>', 'Path to a text file with the MCP initialize instructions. Precedence: this flag, then LISPLY_INSTRUCTIONS (the text itself), then LISPLY_INSTRUCTIONS_FILE, then the built-in default for the backend kind')
+    .option('--instructions-file <path>', 'Path to a text file with the MCP initialize instructions. Precedence: this flag, then LISPLY_INSTRUCTIONS (the text itself), then LISPLY_INSTRUCTIONS_FILE, then the instructions the backend serves, then the built-in default for the backend kind, then the generic default')
     .parse(process.argv);
 
 // Load configuration

@@ -201,6 +201,36 @@ To test a backend for compliance, implement the following checks:
 
 A successful implementation should respond correctly to all these tests.
 
+## Optional: Backend-Served Instructions
+
+A backend MAY serve a short text of guidance for agents at
+
+```
+GET /lisply/instructions
+```
+
+answering 200 with plain text or markdown. The wrapper puts that text
+in the `instructions` field of its MCP `initialize` result, which MCP
+clients typically add to the agent's system prompt: it is the one
+piece of backend guidance an agent sees before it calls any tool.
+
+- Keep it short. It rides in every session's system prompt, and the
+  wrapper keeps only the first 4000 characters.
+- Answer quickly. The wrapper waits at most 3 seconds, and on a
+  timeout, an empty body or any status other than 200 it uses its own
+  built-in default.
+- A user's own setting wins. When the wrapper was given instructions
+  (`--instructions-file`, `LISPLY_INSTRUCTIONS` or
+  `LISPLY_INSTRUCTIONS_FILE`), it does not request this endpoint.
+- A backend that requires a secret may require it here too; the
+  wrapper sends its admin secret header with this request as with any
+  other.
+
+A backend without the endpoint answers 404 and loses nothing: the
+wrapper falls back to a built-in default for the kind of backend it
+detected. The Gendl backend and the Readymacs console both serve
+their own instructions this way.
+
 ## Optional: Additional Backend-Defined Tools
 
 Beyond the baseline `ping_lisp` and `lisp_eval`, a backend MAY
