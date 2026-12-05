@@ -46,6 +46,38 @@ let adminSecret = null;
  *  changes (config ADMIN_SECRET_FILE); it wins over adminSecret. */
 let adminSecretFile = null;
 let adminSecretCache = { mtimeMs: null, value: null };
+/** The logger for a secret file that cannot be used, and the problem
+ *  last reported, so that one cause is logged once and not again with
+ *  every request. */
+let adminLogger = null;
+let adminSecretFileProblem = null;
+
+/** Why a file could not be read, in words, by error code. */
+const READ_FAILURES = {
+  ENOENT: 'no such file',
+  EACCES: 'permission denied',
+  EISDIR: 'it is a directory'
+};
+
+/**
+ * Log a change in the state of the admin secret file: a warning when it
+ * cannot be used (PROBLEM says why; HAVE_FALLBACK, that a secret given
+ * directly goes out in its place), a line when it can be used again.
+ * The text names the path and the reason, never anything read from the
+ * file.
+ */
+function reportAdminSecretFile(problem, haveFallback) {
+  if (!adminLogger || problem === adminSecretFileProblem) return;
+  const hadProblem = Boolean(adminSecretFileProblem);
+  adminSecretFileProblem = problem;
+  if (problem) {
+    adminLogger.warn(`Admin secret file ${adminSecretFile} ${problem}; ` + (haveFallback
+      ? 'sending the admin secret given directly (--admin-secret or LISPLY_ADMIN_SECRET) instead'
+      : 'sending no admin secret, so a backend that requires one will refuse the requests'));
+  } else if (hadProblem) {
+    adminLogger.info(`Admin secret file ${adminSecretFile} can be read again`);
+  }
+}
 
 /** The admin secret to send now, or null for none. */
 function currentAdminSecret() {
@@ -56,10 +88,13 @@ function currentAdminSecret() {
       const first = fs.readFileSync(adminSecretFile, 'utf8').split(/\r?\n/)[0].trim();
       adminSecretCache = { mtimeMs: st.mtimeMs, value: first || null };
     }
+    reportAdminSecretFile(adminSecretCache.value ? null : 'has an empty first line', false);
     return adminSecretCache.value;
   } catch (e) {
-    // unreadable: send what we have, if anything; a backend that wants a
-    // secret refuses the request and the caller sees why
+    // Unreadable is not fatal: send what we have, if anything, and say
+    // so in the log.  The reason is the error code, never free text.
+    const why = READ_FAILURES[e.code] ? `${READ_FAILURES[e.code]}, ${e.code}` : (e.code || 'unknown error');
+    reportAdminSecretFile(`cannot be read (${why})`, Boolean(adminSecret));
     return adminSecret;
   }
 }
@@ -401,9 +436,13 @@ function configureAdminAuth(config, logger) {
     adminHeaderName = config.ADMIN_SECRET_HEADER;
     adminSecret = config.ADMIN_SECRET || null;
     adminSecretFile = config.ADMIN_SECRET_FILE || null;
+    adminLogger = logger;
     if (!adminAuthLogged) {
       adminAuthLogged = true;
       logger.info(`Admin auth header enabled: ${adminHeaderName} (value hidden${adminSecretFile ? ', from ' + adminSecretFile : ''})`);
+      // Look at the secret file now: one that cannot be used is reported
+      // at startup, before the first request a backend refuses.
+      currentAdminSecret();
     }
   }
 }

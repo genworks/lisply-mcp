@@ -20,6 +20,9 @@
 //   - that a secret from --admin-secret, LISPLY_ADMIN_SECRET or
 //     --admin-secret-file rides on every request, the startup check and
 //     the kind probe included,
+//   - that a secret file that is missing, cannot be read or has an
+//     empty first line is not fatal and gets one warning in the log,
+//     which names the file and the reason and holds no secret,
 //   - the precedence of the instructions: --instructions-file, then
 //     LISPLY_INSTRUCTIONS, then LISPLY_INSTRUCTIONS_FILE, then the
 //     backend's own (served at /lisply/instructions), then the built-in
@@ -163,10 +166,26 @@ fs.writeFileSync(secretFile, SECRET + '\n', { mode: 0o600 });
 const withSecret = { LISPLY_ADMIN_SECRET: SECRET };
 const withSecretFile = ['--admin-secret-file', secretFile];
 
+// Secret files the wrapper cannot use: one that does not exist, one
+// whose first line is empty, and one that holds the secret but may not
+// be read.  The last cannot be set up everywhere (the superuser reads
+// any file), so its case runs only where the file really is unreadable.
+const missingSecretFile = path.join(workDir, 'no-such-admin-secret');
+const emptySecretFile = path.join(workDir, 'empty-admin-secret');
+fs.writeFileSync(emptySecretFile, '\n', { mode: 0o600 });
+const unreadableSecretFile = path.join(workDir, 'unreadable-admin-secret');
+fs.writeFileSync(unreadableSecretFile, SECRET + '\n', { mode: 0o600 });
+fs.chmodSync(unreadableSecretFile, 0o000);
+let unreadableIsUnreadable = false;
+try { fs.readFileSync(unreadableSecretFile); } catch (e) { unreadableIsUnreadable = e.code === 'EACCES'; }
+
 // level:  the level of the log line that reports the kind.
 // probes: text the line must contain when the kind is a fallback.
 // sent:   the wrapper is given the secret, so every request it makes
 //         (the startup check and the kind probe included) must carry it.
+// secretFile: the wrapper is given a secret file it cannot use, so the
+//         log must warn once, naming `path` and containing each of
+//         `says`.  Without it the log must hold no such warning.
 const KIND_CASES = [
   { name: 'gendl backend', backend: { kind: 'gendl' }, kind: 'gendl', level: 'INFO' },
   { name: 'emacs backend', backend: { kind: 'emacs' }, kind: 'emacs', level: 'INFO' },
@@ -191,10 +210,37 @@ const KIND_CASES = [
   { name: 'emacs backend, secret in --admin-secret-file', backend: { kind: 'emacs', secret: SECRET },
     args: withSecretFile, sent: true, kind: 'emacs', level: 'INFO' },
   { name: 'gendl backend, tools/list and docs/list stall', backend: { kind: 'gendl', stall: true },
-    toolsList: false, kind: 'generic', level: 'WARN', probes: ['tools/list: timeout', 'docs/list: timeout'] }
+    toolsList: false, kind: 'generic', level: 'WARN', probes: ['tools/list: timeout', 'docs/list: timeout'] },
+  { name: 'gendl backend, --admin-secret-file names a missing file', backend: { kind: 'gendl', secret: SECRET },
+    args: ['--admin-secret-file', missingSecretFile],
+    secretFile: { path: missingSecretFile, says: ['cannot be read', 'ENOENT', 'sending no admin secret'] },
+    kind: 'generic', level: 'WARN', probes: ['tools/list: HTTP 401', 'docs/list: HTTP 401'] },
+  { name: 'gendl backend, LISPLY_ADMIN_SECRET_FILE names a missing file', backend: { kind: 'gendl', secret: SECRET },
+    env: { LISPLY_ADMIN_SECRET_FILE: missingSecretFile },
+    secretFile: { path: missingSecretFile, says: ['cannot be read', 'ENOENT', 'sending no admin secret'] },
+    kind: 'generic', level: 'WARN', probes: ['tools/list: HTTP 401', 'docs/list: HTTP 401'] },
+  { name: 'gendl backend, --admin-secret-file names a missing file, secret in LISPLY_ADMIN_SECRET',
+    backend: { kind: 'gendl', secret: SECRET }, args: ['--admin-secret-file', missingSecretFile], env: withSecret,
+    secretFile: { path: missingSecretFile, says: ['cannot be read', 'ENOENT', 'given directly'] },
+    sent: true, kind: 'gendl', level: 'INFO' },
+  { name: 'gendl backend, --admin-secret-file names a file with an empty first line',
+    backend: { kind: 'gendl', secret: SECRET }, args: ['--admin-secret-file', emptySecretFile],
+    secretFile: { path: emptySecretFile, says: ['empty first line', 'sending no admin secret'] },
+    kind: 'generic', level: 'WARN', probes: ['tools/list: HTTP 401', 'docs/list: HTTP 401'] },
+  { name: 'gendl backend, --admin-secret-file names a file that may not be read',
+    skip: unreadableIsUnreadable ? null : 'this user can read a file of mode 000',
+    backend: { kind: 'gendl', secret: SECRET }, args: ['--admin-secret-file', unreadableSecretFile],
+    secretFile: { path: unreadableSecretFile, says: ['cannot be read', 'EACCES', 'sending no admin secret'] },
+    kind: 'generic', level: 'WARN', probes: ['tools/list: HTTP 401', 'docs/list: HTTP 401'] }
 ];
 
 async function runKindCase(c) {
+  if (c.skip) {
+    console.log(`CASE ${c.name}`);
+    console.log(`  SKIPPED: ${c.skip}`);
+    console.log('');
+    return;
+  }
   let requests = [];
   const run = await withBackend(c.backend, async (port, server) => {
     const result = await runWrapper(port, { args: c.args, env: c.env, toolsList: c.toolsList !== false });
@@ -203,6 +249,7 @@ async function runKindCase(c) {
   });
 
   const kindLines = run.log.filter((line) => /backend kind/i.test(line));
+  const secretFileLines = run.log.filter((line) => line.includes('Admin secret file '));
   const kindFromInstructions = KIND_BY_FIRST_LINE[firstLine(run.instructions)] || 'unknown';
   const detected = kindLines.map((line) => /Detected backend kind from [^:]+: (\w+)/.exec(line)).find(Boolean);
   const kindFromLog = detected ? detected[1]
@@ -217,7 +264,7 @@ async function runKindCase(c) {
   if (c.backend.secret) {
     console.log(`  requests with the secret:  ${withTheSecret} of ${requests.length}`);
   }
-  for (const line of kindLines) console.log(`  log: ${line}`);
+  for (const line of secretFileLines.concat(kindLines)) console.log(`  log: ${line}`);
   console.log('');
 
   check(c.name, kindFromLog === c.kind, `kind in the log is ${kindFromLog}, expected ${c.kind}`);
@@ -232,6 +279,19 @@ async function runKindCase(c) {
   check(c.name, !run.log.some((line) => line.includes(SECRET)), 'the admin secret is in the log');
   check(c.name, !kindLines.some((line) => line.includes(REFUSAL_BODY_MARKER)),
         'a refusal body is in the kind line');
+
+  if (c.secretFile) {
+    check(c.name, secretFileLines.length === 1,
+          `expected one log line about the secret file, got ${secretFileLines.length}`);
+    check(c.name, secretFileLines.every((line) => line.startsWith('[WARN] ')),
+          'a secret file that cannot be used should be logged at WARN');
+    for (const text of [c.secretFile.path, ...c.secretFile.says]) {
+      check(c.name, secretFileLines.some((line) => line.includes(text)),
+            `the secret file line should contain "${text}"`);
+    }
+  } else {
+    check(c.name, secretFileLines.length === 0, 'the log warns about a secret file that is in order');
+  }
 
   if (c.sent) {
     const without = requests.filter((r) => !r.sentSecret).map((r) => r.path);

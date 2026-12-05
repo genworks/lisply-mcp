@@ -495,6 +495,13 @@ HTTP status. An admin secret given by `--admin-secret`,
 probe, with the request for the backend's instructions and with the
 startup availability check, as with every other request.
 
+A secret file that is missing or cannot be read does not stop the
+wrapper. It logs a warning that names the file and the reason (never
+the secret), and sends the secret given by `--admin-secret` or
+`LISPLY_ADMIN_SECRET` if there is one, otherwise none. A file whose
+first line is empty gets the same warning, and no secret is sent. The
+warning is logged once, not with every request.
+
 ## Container Lifecycle: Docker Compose, Not This Wrapper
 
 Earlier versions of this wrapper could pull, start, and manage backend

@@ -58,7 +58,10 @@ kind probe (a warning when a probe is refused or times out, with no
 secret in it), and that an admin secret from `--admin-secret`,
 `LISPLY_ADMIN_SECRET`, `--admin-secret-file` or
 `LISPLY_ADMIN_SECRET_FILE` is on every request the wrapper makes, the
-startup check and the kind probe included. It then checks the
+startup check and the kind probe included; and that a secret file that
+is missing, may not be read or has an empty first line gets one
+warning in the log, with the file and the reason in it and no secret.
+It then checks the
 precedence of the instructions at every level, against a backend that
 serves its own and against backends that serve none:
 `--instructions-file`, `LISPLY_INSTRUCTIONS`,
