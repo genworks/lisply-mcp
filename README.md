@@ -237,6 +237,12 @@ for Emacs lisp also exists, within the
 project (the Emacs distribution that runs a Basalt deployment's
 console).
 
+Gendl's NURBS geometry and exact B-rep solids can be computed by
+NVIDIA's open-source SMLib (usd-brep), which NVIDIA publishes under
+the Apache License 2.0; it is credited here as a component of that
+backend, and the credit implies no endorsement of this project by
+NVIDIA.
+
 
 
 ## System Overview
