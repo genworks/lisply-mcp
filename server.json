@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.genworks/lisply-mcp",
   "title": "Genworks Lisply MCP (Gendl CAD & Lisp Bridge)",
-  "description": "Model Context Protocol bridge connecting AI agents to Lisply-compliant Lisp environments, including Genworks Gendl (declarative KBE, NURBS and exact B-rep solids via NVIDIA usd-brep, Batten NURBS, Manifold mesh booleans, and OpenUSD .usda/.usdz) and Readymacs.",
+  "description": "Model Context Protocol bridge connecting AI agents to Lisply-compliant Lisp environments, including Genworks Gendl (declarative KBE, NURBS and exact B-rep solids via open-source SMLib (usd-brep), Batten NURBS, Manifold mesh booleans, and OpenUSD .usda/.usdz) and Readymacs.",
   "version": "2.0.0",
   "repository": {
     "url": "https://github.com/genworks/lisply-mcp",
