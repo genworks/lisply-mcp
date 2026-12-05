@@ -57,7 +57,22 @@ function handleToolsList(request, config, logger) {
       sendErrorResponse(request, -32603, `Error fetching tools list: ${error.message}`, logger);
       return;
     }
-    
+
+    // An answer that is not a 2xx is reported by its HTTP status alone.
+    // Its body is not a tool list: it is not parsed, and none of its
+    // text goes into the message or the log (a JSON parse error quotes
+    // the start of what it was given).
+    const status = response.statusCode;
+    if (status < 200 || status >= 300) {
+      const hint = (status === 401 || status === 403)
+        ? '; check the admin secret (LISPLY_ADMIN_SECRET or LISPLY_ADMIN_SECRET_FILE, and LISPLY_ADMIN_SECRET_HEADER)'
+        : '';
+      const message = `Error fetching tools list: the backend answered HTTP ${status}${hint}`;
+      logger.error(message);
+      sendErrorResponse(request, -32603, message, logger);
+      return;
+    }
+
     try {
       const toolsData = JSON.parse(response.content);
       

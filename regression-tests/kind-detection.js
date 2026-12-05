@@ -17,6 +17,8 @@
 //   - the get_docs id description the wrapper advertises,
 //   - the log line that reports the kind probe, and that neither the
 //     admin secret nor a refusal body reaches the log,
+//   - that a refused tools/list is an error that gives the HTTP status
+//     and no text of the response body, in the answer and in the log,
 //   - that a secret from --admin-secret, LISPLY_ADMIN_SECRET or
 //     --admin-secret-file rides on every request, the startup check and
 //     the kind probe included,
@@ -36,7 +38,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createMockBackend, closeMockBackend, REFUSAL_BODY_MARKER } = require('./mock-backend');
+const { createMockBackend, closeMockBackend, REFUSAL_BODY, REFUSAL_BODY_MARKER } = require('./mock-backend');
 require('../scripts/handlers');   // load order: index.js first, as the wrapper does
 const defaults = require('../scripts/handlers/initialize');
 
@@ -157,6 +159,14 @@ function check(caseName, ok, what) {
 }
 
 const INSTRUCTIONS_PATH = '/lisply/instructions';
+
+/** True when TEXT holds any 8 characters in a row of the mock's 401 body. */
+function quotesRefusalBody(text) {
+  for (let i = 0; i + 8 <= REFUSAL_BODY.length; i++) {
+    if (String(text).includes(REFUSAL_BODY.slice(i, i + 8))) return true;
+  }
+  return false;
+}
 
 // The admin secret in a file, as --admin-secret-file reads it: the
 // first line, the newline dropped.
@@ -291,6 +301,16 @@ async function runKindCase(c) {
     }
   } else {
     check(c.name, secretFileLines.length === 0, 'the log warns about a secret file that is in order');
+  }
+
+  // A backend that refuses tools/list: the error names the HTTP status
+  // and quotes nothing of the refusal, and neither does the log.
+  if (c.backend.secret && !c.sent && c.toolsList !== false) {
+    const error = run.toolsListError;
+    check(c.name, Boolean(error), 'tools/list was refused by the backend, but the wrapper reported no error');
+    check(c.name, /HTTP 401/.test(error || ''), `the tools/list error should give the HTTP status: ${error}`);
+    check(c.name, !quotesRefusalBody(error || ''), `the tools/list error quotes the refusal body: ${error}`);
+    check(c.name, !run.log.some(quotesRefusalBody), 'the log quotes the refusal body');
   }
 
   if (c.sent) {

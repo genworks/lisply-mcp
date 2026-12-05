@@ -45,6 +45,8 @@ const DEFAULT_SECRET_HEADER = 'X-Cyclops-Admin-Secret';
 // Present in every 401 body, so a test can check that the wrapper
 // never copies a refusal body into its log.
 const REFUSAL_BODY_MARKER = 'mock-refusal-body-marker';
+// The whole 401 body, so a test can also look for a part of it.
+const REFUSAL_BODY = `Unauthorized (${REFUSAL_BODY_MARKER})`;
 
 const tool = (name, description, properties = {}, required = []) =>
   ({ name, description, inputSchema: { type: 'object', properties, required } });
@@ -131,7 +133,7 @@ function createMockBackend(options = {}) {
     }
 
     if (secret && req.headers[secretHeader] !== secret) {
-      return send(res, 401, 'text/plain', `Unauthorized (${REFUSAL_BODY_MARKER})`);
+      return send(res, 401, 'text/plain', REFUSAL_BODY);
     }
 
     if (path === `${prefix}/tools/list`) {
@@ -191,6 +193,7 @@ module.exports = {
   createMockBackend,
   closeMockBackend,
   DEFAULT_SECRET_HEADER,
+  REFUSAL_BODY,
   REFUSAL_BODY_MARKER
 };
 

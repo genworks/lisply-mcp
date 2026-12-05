@@ -60,8 +60,10 @@ secret in it), and that an admin secret from `--admin-secret`,
 `LISPLY_ADMIN_SECRET_FILE` is on every request the wrapper makes, the
 startup check and the kind probe included; and that a secret file that
 is missing, may not be read or has an empty first line gets one
-warning in the log, with the file and the reason in it and no secret.
-It then checks the
+warning in the log, with the file and the reason in it and no secret;
+and that a `tools/list` the backend refuses comes back as an error
+that gives the HTTP status and no text of the response body. It then
+checks the
 precedence of the instructions at every level, against a backend that
 serves its own and against backends that serve none:
 `--instructions-file`, `LISPLY_INSTRUCTIONS`,
